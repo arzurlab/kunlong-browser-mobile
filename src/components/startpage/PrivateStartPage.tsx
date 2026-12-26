@@ -84,7 +84,7 @@ export function PrivateStartPage() {
       style={{ backgroundColor: '#0a0812' }}
     >
       {/* Stealth violet aurora + subtle dot grid */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden>
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
         <div
           className={`absolute -top-32 left-1/2 h-[340px] w-[520px] -translate-x-1/2 rounded-full blur-3xl opacity-30 ${
             settings?.startPageSceneAnimations ? 'transition-all duration-700' : ''

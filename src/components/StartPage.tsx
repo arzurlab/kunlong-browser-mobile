@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -216,7 +216,16 @@ function NormalStartPage({
   const [sessionEngine, setSessionEngine] = useState<SearchEngineId | null>(null)
   const [engineOpen, setEngineOpen] = useState(false)
   const [searchFocused, setSearchFocused] = useState(false)
+  const blurTimerRef = useRef<number | undefined>(undefined)
   const [recentSearches, setRecentSearches] = useState<RecentSearchItem[]>(loadRecentSearches)
+
+  useEffect(() => {
+    return () => {
+      if (blurTimerRef.current !== undefined) {
+        window.clearTimeout(blurTimerRef.current)
+      }
+    }
+  }, [])
 
   // Shortcuts state
   const [pinnedShortcuts, setPinnedShortcuts] = useState<PinnedShortcut[]>(loadPinnedShortcuts)
@@ -546,7 +555,7 @@ function NormalStartPage({
     >
       {/* Background: Custom image or ambient wallpaper gradient */}
       {prefs.customBgUrl.trim() ? (
-        <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden>
+        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
           <img
             src={prefs.customBgUrl.trim()}
             alt=""
@@ -561,7 +570,7 @@ function NormalStartPage({
           />
         </div>
       ) : wallpaperGrad ? (
-        <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden>
+        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
           <div
             className={`absolute -top-24 inset-x-0 h-[280px] opacity-25 blur-[90px] ${
               animationsOn ? 'transition-all duration-700' : ''
@@ -722,8 +731,22 @@ function NormalStartPage({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              onFocus={() => setSearchFocused(true)}
-              onBlur={() => window.setTimeout(() => setSearchFocused(false), 180)}
+              onFocus={() => {
+                if (blurTimerRef.current !== undefined) {
+                  window.clearTimeout(blurTimerRef.current)
+                  blurTimerRef.current = undefined
+                }
+                setSearchFocused(true)
+              }}
+              onBlur={() => {
+                if (blurTimerRef.current !== undefined) {
+                  window.clearTimeout(blurTimerRef.current)
+                }
+                blurTimerRef.current = window.setTimeout(() => {
+                  blurTimerRef.current = undefined
+                  setSearchFocused(false)
+                }, 180)
+              }}
               placeholder={`Search ${engineMeta.name}, !bang, or URL…`}
               className="min-w-0 flex-1 bg-transparent px-1 py-2 text-sm outline-none placeholder:opacity-50"
             />
