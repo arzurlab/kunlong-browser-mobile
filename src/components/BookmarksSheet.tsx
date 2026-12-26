@@ -1,5 +1,17 @@
-import { useState } from 'react'
-import { Bookmark, BookOpen, CheckCircle2, Circle, FolderPlus, Trash2, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import {
+  Bookmark,
+  BookOpen,
+  CheckCircle2,
+  Circle,
+  Edit3,
+  FolderPlus,
+  Search,
+  Trash2,
+  X
+} from 'lucide-react'
+import type { BookmarkItem } from '../api/tauriBridge'
+import { isStartPageUrl } from '../lib/searchEngines'
 import { useMobileStore } from '../store/useMobileStore'
 
 export function BookmarksSheet() {
@@ -10,28 +22,73 @@ export function BookmarksSheet() {
     activeTabId,
     navigate,
     removeBookmark,
+    updateBookmark,
     toggleBookmarkRead,
     addBookmark,
     createBookmarkFolder,
+    deleteBookmarkFolder,
     setActiveSheet
   } = useMobileStore()
 
   const [tab, setTab] = useState<'bookmarks' | 'reading-list'>('bookmarks')
   const [selectedFolder, setSelectedFolder] = useState<string>('__all__')
   const [newFolder, setNewFolder] = useState('')
-  const activeTab = tabs.find((t) => t.id === activeTabId)
+  const [query, setQuery] = useState('')
 
-  const filtered = bookmarks.filter((b) => {
-    if (tab === 'reading-list') return Boolean(b.isReadingList)
-    if (b.isReadingList) return false
-    if (selectedFolder !== '__all__') return (b.folder ?? '') === selectedFolder
-    return true
-  })
+  const [editing, setEditing] = useState<BookmarkItem | null>(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [editUrl, setEditUrl] = useState('')
+  const [editFolder, setEditFolder] = useState('')
+
+  const activeTab = tabs.find((t) => t.id === activeTabId)
+  const canSaveCurrent = Boolean(
+    activeTab && !isStartPageUrl(activeTab.url) && /^https?:\/\//i.test(activeTab.url)
+  )
+
+  const unreadCount = useMemo(
+    () => bookmarks.filter((b) => b.isReadingList && !b.isRead).length,
+    [bookmarks]
+  )
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return bookmarks.filter((b) => {
+      if (tab === 'reading-list') {
+        if (!b.isReadingList) return false
+      } else {
+        if (b.isReadingList) return false
+        if (selectedFolder !== '__all__' && (b.folder ?? '') !== selectedFolder) return false
+      }
+      if (!q) return true
+      return (
+        b.title.toLowerCase().includes(q) ||
+        b.url.toLowerCase().includes(q) ||
+        (b.folder ?? '').toLowerCase().includes(q)
+      )
+    })
+  }, [bookmarks, tab, selectedFolder, query])
 
   const handleCreateFolder = () => {
     if (!newFolder.trim()) return
     void createBookmarkFolder(newFolder)
     setNewFolder('')
+  }
+
+  const startEdit = (item: BookmarkItem) => {
+    setEditing(item)
+    setEditTitle(item.title)
+    setEditUrl(item.url)
+    setEditFolder(item.folder ?? '')
+  }
+
+  const handleSaveEdit = async () => {
+    if (!editing || !editUrl.trim()) return
+    await updateBookmark(editing.id, {
+      title: editTitle.trim() || editUrl.trim(),
+      url: editUrl.trim(),
+      folder: editFolder.trim() || undefined
+    })
+    setEditing(null)
   }
 
   return (
@@ -78,38 +135,79 @@ export function BookmarksSheet() {
             color: tab === 'reading-list' ? '#ffffff' : 'var(--kl-fg)'
           }}
         >
-          <BookOpen className="h-3.5 w-3.5" /> Reading List
+          <BookOpen className="h-3.5 w-3.5" />
+          Reading List
+          {unreadCount > 0 && (
+            <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-bold">
+              {unreadCount}
+            </span>
+          )}
         </button>
+      </div>
+
+      {/* Search bar */}
+      <div className="border-b px-3 py-2" style={{ borderColor: 'var(--kl-border)' }}>
+        <div
+          className="flex items-center gap-2 rounded-xl border px-3 py-1.5"
+          style={{ borderColor: 'var(--kl-border)', backgroundColor: 'var(--kl-surface)' }}
+        >
+          <Search className="h-3.5 w-3.5 opacity-50" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={`Search ${tab === 'reading-list' ? 'reading list' : 'bookmarks'}...`}
+            className="w-full bg-transparent text-xs outline-none placeholder:opacity-50"
+          />
+        </div>
       </div>
 
       {tab === 'bookmarks' && (
         <div className="space-y-2 border-b px-3 py-2.5" style={{ borderColor: 'var(--kl-border)' }}>
-          <div className="flex gap-1.5 overflow-x-auto pb-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             <button
               type="button"
               onClick={() => setSelectedFolder('__all__')}
               className="shrink-0 rounded-full border px-3 py-1 text-[11px] font-medium"
               style={{
-                borderColor: selectedFolder === '__all__' ? 'var(--kl-accent)' : 'var(--kl-border)',
+                borderColor:
+                  selectedFolder === '__all__' ? 'var(--kl-accent)' : 'var(--kl-border)',
                 backgroundColor: 'var(--kl-surface)'
               }}
             >
               All
             </button>
-            {bookmarkFolders.map((folder) => (
-              <button
-                key={folder}
-                type="button"
-                onClick={() => setSelectedFolder(folder)}
-                className="shrink-0 rounded-full border px-3 py-1 text-[11px] font-medium"
-                style={{
-                  borderColor: selectedFolder === folder ? 'var(--kl-accent)' : 'var(--kl-border)',
-                  backgroundColor: 'var(--kl-surface)'
-                }}
-              >
-                {folder}
-              </button>
-            ))}
+            {bookmarkFolders.map((folder) => {
+              const active = selectedFolder === folder
+              return (
+                <div key={folder} className="flex shrink-0 items-center">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFolder(folder)}
+                    className="rounded-full border px-3 py-1 text-[11px] font-medium"
+                    style={{
+                      borderColor: active ? 'var(--kl-accent)' : 'var(--kl-border)',
+                      backgroundColor: 'var(--kl-surface)'
+                    }}
+                  >
+                    {folder}
+                  </button>
+                  {active && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void deleteBookmarkFolder(folder)
+                        setSelectedFolder('__all__')
+                      }}
+                      className="ml-0.5 rounded-full p-1 text-rose-400 opacity-75"
+                      aria-label={`Delete folder ${folder}`}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              )
+            })}
           </div>
           <div className="flex gap-1.5">
             <input
@@ -132,21 +230,27 @@ export function BookmarksSheet() {
         </div>
       )}
 
-      {tab === 'reading-list' && activeTab && /^https?:\/\//i.test(activeTab.url) && (
-        <div className="border-b p-3" style={{ borderColor: 'var(--kl-border)' }}>
+      {canSaveCurrent && activeTab && (
+        <div className="border-b px-3 py-2" style={{ borderColor: 'var(--kl-border)' }}>
           <button
             type="button"
             onClick={() =>
               void addBookmark({
                 url: activeTab.url,
                 title: activeTab.title || activeTab.url,
-                isReadingList: true
+                folder:
+                  tab === 'bookmarks' && selectedFolder !== '__all__'
+                    ? selectedFolder
+                    : undefined,
+                isReadingList: tab === 'reading-list'
               })
             }
             className="w-full rounded-xl py-2 text-xs font-semibold text-white"
             style={{ backgroundColor: 'var(--kl-accent)' }}
           >
-            Save current page to Reading List
+            {tab === 'reading-list'
+              ? 'Save current page to Reading List'
+              : 'Bookmark current page'}
           </button>
         </div>
       )}
@@ -154,9 +258,11 @@ export function BookmarksSheet() {
       <div className="flex-1 overflow-y-auto p-3">
         {filtered.length === 0 ? (
           <div className="flex h-48 items-center justify-center text-center text-sm opacity-60">
-            {tab === 'reading-list'
-              ? 'No items in your reading list yet.'
-              : 'No bookmarks yet. Tap the star icon to save a page.'}
+            {query.trim()
+              ? `No matches for "${query}".`
+              : tab === 'reading-list'
+                ? 'No items in your reading list yet.'
+                : 'No bookmarks yet. Tap the star icon to save a page.'}
           </div>
         ) : (
           <ul className="space-y-2">
@@ -185,13 +291,23 @@ export function BookmarksSheet() {
                   onClick={() => void navigate(item.url)}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <p className={`truncate text-sm font-medium ${item.isRead ? 'line-through opacity-50' : ''}`}>
+                  <p
+                    className={`truncate text-sm font-medium ${item.isRead ? 'line-through opacity-50' : ''}`}
+                  >
                     {item.title}
                   </p>
                   <p className="truncate text-xs opacity-60">
                     {item.folder ? `[${item.folder}] ` : ''}
                     {item.url}
                   </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startEdit(item)}
+                  className="rounded-lg p-2 opacity-60"
+                  aria-label="Edit bookmark"
+                >
+                  <Edit3 className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
@@ -206,6 +322,79 @@ export function BookmarksSheet() {
           </ul>
         )}
       </div>
+
+      {/* Edit bookmark modal */}
+      {editing && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center"
+          onClick={() => setEditing(null)}
+        >
+          <div
+            className="w-full max-w-md space-y-3 rounded-2xl border p-4 shadow-2xl"
+            style={{ borderColor: 'var(--kl-border)', backgroundColor: 'var(--kl-chrome)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Edit Bookmark</h3>
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                className="rounded-full p-1 opacity-70"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              type="text"
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              placeholder="Title"
+              className="w-full rounded-xl border bg-transparent px-3 py-2 text-xs outline-none"
+              style={{ borderColor: 'var(--kl-border)' }}
+            />
+            <input
+              type="url"
+              value={editUrl}
+              onChange={(e) => setEditUrl(e.target.value)}
+              placeholder="https://..."
+              className="w-full rounded-xl border bg-transparent px-3 py-2 text-xs outline-none"
+              style={{ borderColor: 'var(--kl-border)' }}
+            />
+            <input
+              type="text"
+              value={editFolder}
+              onChange={(e) => setEditFolder(e.target.value)}
+              list="bookmark-folder-options"
+              placeholder="Folder (optional)"
+              className="w-full rounded-xl border bg-transparent px-3 py-2 text-xs outline-none"
+              style={{ borderColor: 'var(--kl-border)' }}
+            />
+            <datalist id="bookmark-folder-options">
+              {bookmarkFolders.map((f) => (
+                <option key={f} value={f} />
+              ))}
+            </datalist>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                className="rounded-xl border px-4 py-2 text-xs font-medium opacity-80"
+                style={{ borderColor: 'var(--kl-border)' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveEdit()}
+                className="rounded-xl px-4 py-2 text-xs font-semibold text-white"
+                style={{ backgroundColor: 'var(--kl-accent)' }}
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

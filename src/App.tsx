@@ -8,14 +8,18 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Globe,
   History,
   Home,
+  Keyboard,
   MoreVertical,
   RotateCw,
   Settings,
+  Share2,
   Shield,
   Sparkles,
-  Star
+  Star,
+  Timer
 } from 'lucide-react'
 import { listen } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -24,7 +28,13 @@ import { useMobileStore } from './store/useMobileStore'
 import { getAppIconSrc } from './constants/appIcons'
 import { applyBrowserAppearance } from './lib/browserThemes'
 import { browserFonts, resolveBrowserFont } from './lib/browserFonts'
-import { evaluateQuickAnswer, START_PAGE_URL } from './lib/searchEngines'
+import {
+  evaluateQuickAnswer,
+  isStartPageUrl,
+  parseSearchBang,
+  SEARCH_ENGINES,
+  START_PAGE_URL
+} from './lib/searchEngines'
 import { cleanTrackingUrl } from './lib/urlCleaner'
 import { translate } from './lib/i18n'
 import { TabSwitcher } from './components/TabSwitcher'
@@ -33,7 +43,17 @@ import { HistorySheet } from './components/HistorySheet'
 import { NotesSheet } from './components/NotesSheet'
 import { PrivacySheet } from './components/PrivacySheet'
 import { SettingsSheet } from './components/SettingsSheet'
+import { ShortcutsSheet } from './components/ShortcutsSheet'
+import { PomodoroSheet } from './components/PomodoroSheet'
 import { StartPage } from './components/StartPage'
+
+interface LocalSuggestion {
+  key: string
+  kind: 'tab' | 'bookmark' | 'history'
+  title: string
+  url: string
+  tabId?: string
+}
 
 export default function App() {
   const {
@@ -41,6 +61,7 @@ export default function App() {
     tabs,
     activeTabId,
     bookmarks,
+    history,
     settings,
     privacy,
     activeSheet,
@@ -54,13 +75,14 @@ export default function App() {
     goBack,
     goForward,
     createTab,
+    selectTab,
     updateSettings,
     toggleBookmarkForCurrent,
     showToast
   } = useMobileStore()
 
   const activeTab = tabs.find((t) => t.id === activeTabId)
-  const isStartPage = activeTab?.url === START_PAGE_URL
+  const isStartPage = isStartPageUrl(activeTab?.url)
   const [addressInput, setAddressInput] = useState('')
   const [addressFocused, setAddressFocused] = useState(false)
   const [frameKey, setFrameKey] = useState(0)
@@ -88,7 +110,7 @@ export default function App() {
 
   useEffect(() => {
     if (activeTab?.url) {
-      setAddressInput(activeTab.url === START_PAGE_URL ? '' : activeTab.url)
+      setAddressInput(isStartPageUrl(activeTab.url) ? '' : activeTab.url)
     }
   }, [activeTab?.url])
 
@@ -208,6 +230,9 @@ export default function App() {
       } else if (mod && e.key === ',') {
         e.preventDefault()
         setActiveSheet('settings')
+      } else if (mod && e.key === '/') {
+        e.preventDefault()
+        setActiveSheet(activeSheet === 'shortcuts' ? 'none' : 'shortcuts')
       } else if (e.altKey && e.key === 'ArrowLeft') {
         e.preventDefault()
         goBack()
@@ -224,6 +249,66 @@ export default function App() {
     () => (addressFocused ? evaluateQuickAnswer(addressInput) : null),
     [addressFocused, addressInput]
   )
+
+  const activeBang = useMemo(() => {
+    if (!addressFocused) return null
+    const parsed = parseSearchBang(addressInput)
+    return parsed ? { ...parsed, engine: SEARCH_ENGINES[parsed.engineId] } : null
+  }, [addressFocused, addressInput])
+
+  const localSuggestions = useMemo<LocalSuggestion[]>(() => {
+    if (
+      !addressFocused ||
+      activeTab?.isPrivate ||
+      settings?.searchSuggestions === false
+    ) {
+      return []
+    }
+    const q = addressInput.trim().toLowerCase()
+    if (!q || q.length < 2 || q.startsWith('http://') || q.startsWith('https://')) {
+      return []
+    }
+    const seen = new Set<string>()
+    const out: LocalSuggestion[] = []
+    for (const tab of tabs) {
+      if (isStartPageUrl(tab.url) || tab.id === activeTabId) continue
+      if (tab.title.toLowerCase().includes(q) || tab.url.toLowerCase().includes(q)) {
+        if (!seen.has(tab.url)) {
+          seen.add(tab.url)
+          out.push({ key: `tab-${tab.id}`, kind: 'tab', title: tab.title, url: tab.url, tabId: tab.id })
+        }
+      }
+      if (out.length >= 2) break
+    }
+    for (const bm of bookmarks) {
+      if (bm.title.toLowerCase().includes(q) || bm.url.toLowerCase().includes(q)) {
+        if (!seen.has(bm.url)) {
+          seen.add(bm.url)
+          out.push({ key: `bm-${bm.id}`, kind: 'bookmark', title: bm.title, url: bm.url })
+        }
+      }
+      if (out.length >= 4) break
+    }
+    for (const h of history) {
+      if (h.title.toLowerCase().includes(q) || h.url.toLowerCase().includes(q)) {
+        if (!seen.has(h.url)) {
+          seen.add(h.url)
+          out.push({ key: `hist-${h.id}`, kind: 'history', title: h.title, url: h.url })
+        }
+      }
+      if (out.length >= 6) break
+    }
+    return out
+  }, [
+    addressFocused,
+    addressInput,
+    activeTab?.isPrivate,
+    activeTabId,
+    settings?.searchSuggestions,
+    tabs,
+    bookmarks,
+    history
+  ])
 
   const isBookmarked = Boolean(
     activeTab && !isStartPage && bookmarks.some((b) => b.url === activeTab.url)
@@ -247,6 +332,23 @@ export default function App() {
     const clean = cleanTrackingUrl(activeTab.url)
     await navigator.clipboard?.writeText(clean).catch(() => {})
     showToast('Clean link copied')
+    setActiveSheet('none')
+  }
+
+  const handleSharePage = async () => {
+    if (!activeTab?.url || isStartPage) return
+    const clean = cleanTrackingUrl(activeTab.url)
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({ title: activeTab.title || clean, url: clean })
+        setActiveSheet('none')
+        return
+      } catch {
+        // User cancelled or share unavailable — fall through to copy
+      }
+    }
+    await navigator.clipboard?.writeText(clean).catch(() => {})
+    showToast('Link copied for sharing')
     setActiveSheet('none')
   }
 
@@ -304,6 +406,46 @@ export default function App() {
         className="relative border-t px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
         style={{ borderColor: 'var(--kl-border)', backgroundColor: 'var(--kl-chrome)' }}
       >
+        {/* Local suggestions dropdown */}
+        {localSuggestions.length > 0 && (
+          <div
+            className="mx-1 mb-2 overflow-hidden rounded-xl border shadow-lg"
+            style={{ borderColor: 'var(--kl-border)', backgroundColor: 'var(--kl-surface)' }}
+          >
+            {localSuggestions.map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  setAddressFocused(false)
+                  if (s.kind === 'tab' && s.tabId) {
+                    selectTab(s.tabId)
+                  } else {
+                    void navigate(s.url)
+                  }
+                }}
+                className="flex w-full items-center gap-2.5 border-b px-3 py-2 text-left text-xs last:border-b-0"
+                style={{ borderColor: 'var(--kl-border)' }}
+              >
+                {s.kind === 'tab' ? (
+                  <Globe className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--kl-accent)' }} />
+                ) : s.kind === 'bookmark' ? (
+                  <Star className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                ) : (
+                  <History className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{s.title}</p>
+                  <p className="truncate text-[10px] opacity-60">{s.url}</p>
+                </div>
+                <span className="shrink-0 text-[10px] uppercase opacity-40">{s.kind}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Quick Answer card */}
         {quickAnswer && (
           <div
             className="mx-1 mb-2 flex items-center justify-between rounded-xl border px-3 py-2 text-xs shadow-lg"
@@ -355,6 +497,14 @@ export default function App() {
               }`}
             />
           </button>
+          {activeBang && (
+            <span
+              className="shrink-0 rounded-full px-2 py-1 text-[10px] font-bold text-white"
+              style={{ backgroundColor: activeBang.engine.color }}
+            >
+              {activeBang.engine.shortName}
+            </span>
+          )}
           <input
             ref={addressInputRef}
             type="text"
@@ -455,7 +605,7 @@ export default function App() {
           onClick={() => setActiveSheet('none')}
         >
           <div
-            className="w-60 overflow-hidden rounded-2xl border shadow-2xl"
+            className="max-h-[70vh] w-64 overflow-y-auto rounded-2xl border shadow-2xl"
             style={{ borderColor: 'var(--kl-border)', backgroundColor: 'var(--kl-chrome)' }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -501,6 +651,22 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveSheet('pomodoro')}
+              className="flex w-full items-center gap-3 px-4 py-3 text-sm"
+            >
+              <Timer className="h-4 w-4 text-amber-400" />
+              Focus Timer
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSheet('shortcuts')}
+              className="flex w-full items-center gap-3 px-4 py-3 text-sm"
+            >
+              <Keyboard className="h-4 w-4" style={{ color: 'var(--kl-accent)' }} />
+              Shortcuts & Bangs
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 void updateSettings({ blurLinks: !settings?.blurLinks })
                 setActiveSheet('none')
@@ -512,6 +678,14 @@ export default function App() {
             </button>
             {!isStartPage && (
               <>
+                <button
+                  type="button"
+                  onClick={() => void handleSharePage()}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-sm"
+                >
+                  <Share2 className="h-4 w-4" style={{ color: 'var(--kl-accent)' }} />
+                  Share Page
+                </button>
                 <button
                   type="button"
                   onClick={() => void handleCopyCleanLink()}
@@ -554,6 +728,8 @@ export default function App() {
       {activeSheet === 'history' && <HistorySheet />}
       {activeSheet === 'notes' && <NotesSheet />}
       {activeSheet === 'privacy' && <PrivacySheet />}
+      {activeSheet === 'shortcuts' && <ShortcutsSheet />}
+      {activeSheet === 'pomodoro' && <PomodoroSheet />}
       {activeSheet === 'settings' && <SettingsSheet />}
     </div>
   )
