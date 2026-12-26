@@ -71,7 +71,7 @@ const isTauriRuntime = () => typeof window !== 'undefined' && '__TAURI_INTERNALS
 
 export const useMobileStore = create<MobileState>((set, get) => ({
   initialized: false,
-  coreVersion: '0.1.27',
+  coreVersion: '0.1.0',
   spaces: [],
   activeSpaceId: null,
   tabs: [],
