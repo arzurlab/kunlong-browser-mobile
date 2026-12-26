@@ -20,12 +20,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install Rust toolchain
@@ -54,34 +54,55 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK
+      - name: Configure pre-installed Android SDK & NDK
+        shell: bash
         run: |
+          set -euo pipefail
+          SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_PATH" ]; then
+            echo "::error::Android SDK not found at $SDK_PATH"
+            exit 1
+          fi
+
+          echo "ANDROID_HOME=$SDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_PATH" >> "$GITHUB_ENV"
+          [ -d "$SDK_PATH/cmdline-tools/latest/bin" ] && echo "$SDK_PATH/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          [ -d "$SDK_PATH/platform-tools" ] && echo "$SDK_PATH/platform-tools" >> "$GITHUB_PATH"
+
+          SDKMANAGER="$SDK_PATH/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          fi
+
           NDK_PATH="${ANDROID_NDK_LATEST_HOME:-}"
           if [ -z "$NDK_PATH" ] || [ ! -d "$NDK_PATH" ]; then
-            sdkmanager "ndk;27.2.12479018"
-            NDK_PATH="$ANDROID_HOME/ndk/27.2.12479018"
+            NDK_PATH="$(find "$SDK_PATH/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1 || true)"
           fi
+          if [ -z "$NDK_PATH" ] || [ ! -d "$NDK_PATH" ]; then
+            "$SDKMANAGER" "ndk;27.2.12479018"
+            NDK_PATH="$SDK_PATH/ndk/27.2.12479018"
+          fi
+
           echo "NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "Using ANDROID_HOME=$SDK_PATH"
+          echo "Using NDK_HOME=$NDK_PATH"
 
       - name: Cache Gradle
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.gradle/caches
@@ -121,7 +142,7 @@ jobs:
           ls -lh artifacts/android/
 
       - name: Upload Android artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kunlong-mobile-android
           path: artifacts/android/*.apk
@@ -134,12 +155,12 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install Rust toolchain (iOS Simulator target)
@@ -171,7 +192,7 @@ jobs:
           ls -lh artifacts/ios/
 
       - name: Upload iOS artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kunlong-mobile-ios
           path: artifacts/ios/*
@@ -185,13 +206,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Download Android artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: kunlong-mobile-android
           path: release-assets
 
       - name: Download iOS artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: kunlong-mobile-ios
           path: release-assets
@@ -201,7 +222,7 @@ jobs:
         run: ls -lh release-assets
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           files: release-assets/*
