@@ -77,6 +77,15 @@ export const SEARCH_ENGINES: Record<SearchEngineId, SearchEngineDef> = {
 export const SEARCH_ENGINE_LIST: SearchEngineDef[] = Object.values(SEARCH_ENGINES)
 export const DEFAULT_ENGINE: SearchEngineId = 'duckduckgo'
 export const START_PAGE_URL = 'kunlong://start'
+export const PRIVATE_START_URL = 'kunlong://private'
+
+export function isPrivateStartPage(url: string | null | undefined): boolean {
+  return url === PRIVATE_START_URL
+}
+
+export function isStartPageUrl(url: string | null | undefined): boolean {
+  return url === START_PAGE_URL || url === PRIVATE_START_URL
+}
 
 export function isSearchEngineId(id: string | null | undefined): id is SearchEngineId {
   return typeof id === 'string' && Object.prototype.hasOwnProperty.call(SEARCH_ENGINES, id)
@@ -163,7 +172,7 @@ export function isLocalOrPrivateAddress(input: string): boolean {
 export function isUrl(input: string): boolean {
   const trimmed = input.trim()
   if (!trimmed || /\s/.test(trimmed)) return false
-  if (trimmed === START_PAGE_URL) return true
+  if (isStartPageUrl(trimmed)) return true
   if (/^https?:\/\//i.test(trimmed)) {
     try {
       new URL(trimmed)
@@ -190,7 +199,7 @@ export function isUrl(input: string): boolean {
 
 export function normalizeUrl(input: string): string {
   const trimmed = input.trim()
-  if (trimmed === START_PAGE_URL) return START_PAGE_URL
+  if (isStartPageUrl(trimmed)) return trimmed
   if (/^https?:\/\//i.test(trimmed)) return trimmed
   return `${isLocalOrPrivateAddress(trimmed) ? 'http' : 'https'}://${trimmed}`
 }
@@ -208,7 +217,7 @@ export function resolveNavigationInput(raw: string, defaultEngine: string): stri
       : SEARCH_ENGINES[DEFAULT_ENGINE]
     return def.homeUrl
   }
-  if (trimmed === START_PAGE_URL) return START_PAGE_URL
+  if (isStartPageUrl(trimmed)) return trimmed
 
   const bang = parseSearchBang(trimmed)
   if (bang) {
