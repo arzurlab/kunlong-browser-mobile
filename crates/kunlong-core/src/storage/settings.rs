@@ -3,6 +3,7 @@ use super::{
 };
 use crate::models::{Settings, UpdateSettingsData};
 use rusqlite::{params, OptionalExtension};
+use std::collections::HashMap;
 
 const DEFAULT_SETTINGS_ID: &str = "default-settings";
 
@@ -39,6 +40,12 @@ pub fn default_settings() -> Settings {
         language: Some("system".to_string()),
         translate_to: Some(String::new()),
         app_icon: Some("bright-vibe".to_string()),
+        shortcuts: Some(HashMap::new()),
+        spellcheck_languages: Some(Vec::new()),
+        download_path: None,
+        open_folder_on_download: Some(false),
+        tab_layout: Some("sidebar".to_string()),
+        ai_model: None,
         updated_at: now_iso(),
     }
 }
@@ -49,6 +56,14 @@ fn parse_urls(raw: Option<String>) -> Option<Vec<String>> {
 
 fn encode_urls(urls: &Option<Vec<String>>) -> Option<String> {
     urls.as_ref().and_then(|v| serde_json::to_string(v).ok())
+}
+
+fn parse_shortcuts(raw: Option<String>) -> Option<HashMap<String, Vec<String>>> {
+    raw.and_then(|s| serde_json::from_str::<HashMap<String, Vec<String>>>(&s).ok())
+}
+
+fn encode_shortcuts(shortcuts: &Option<HashMap<String, Vec<String>>>) -> Option<String> {
+    shortcuts.as_ref().and_then(|v| serde_json::to_string(v).ok())
 }
 
 impl Database {
@@ -64,7 +79,8 @@ impl Database {
                         sleep_timeout_minutes, new_tabs_on_top, auto_mini_player,
                         favorites_bar, spellcheck, safe_browsing, auto_update,
                         search_suggestions, ask_where_to_save, language, translate_to,
-                        app_icon, updated_at
+                        app_icon, shortcuts, spellcheck_languages, download_path,
+                        open_folder_on_download, tab_layout, ai_model, updated_at
                  FROM settings WHERE id = ?1",
                 params![DEFAULT_SETTINGS_ID],
                 |row| {
@@ -100,7 +116,13 @@ impl Database {
                         language: row.get(28)?,
                         translate_to: row.get(29)?,
                         app_icon: row.get(30)?,
-                        updated_at: row.get(31)?,
+                        shortcuts: parse_shortcuts(row.get(31)?),
+                        spellcheck_languages: parse_urls(row.get(32)?),
+                        download_path: row.get(33)?,
+                        open_folder_on_download: int_to_opt_bool(row.get(34)?),
+                        tab_layout: row.get(35)?,
+                        ai_model: row.get(36)?,
+                        updated_at: row.get(37)?,
                     })
                 },
             )
@@ -205,6 +227,24 @@ impl Database {
         if let Some(v) = data.app_icon {
             settings.app_icon = Some(v);
         }
+        if let Some(v) = data.shortcuts {
+            settings.shortcuts = Some(v);
+        }
+        if let Some(v) = data.spellcheck_languages {
+            settings.spellcheck_languages = Some(v);
+        }
+        if let Some(v) = data.download_path {
+            settings.download_path = Some(v);
+        }
+        if let Some(v) = data.open_folder_on_download {
+            settings.open_folder_on_download = Some(v);
+        }
+        if let Some(v) = data.tab_layout {
+            settings.tab_layout = Some(v);
+        }
+        if let Some(v) = data.ai_model {
+            settings.ai_model = Some(v);
+        }
         settings.updated_at = now_iso();
         self.write_settings(&settings, false)?;
         Ok(settings)
@@ -228,11 +268,12 @@ impl Database {
                 sleep_timeout_minutes, new_tabs_on_top, auto_mini_player,
                 favorites_bar, spellcheck, safe_browsing, auto_update,
                 search_suggestions, ask_where_to_save, language, translate_to,
-                app_icon, updated_at
+                app_icon, shortcuts, spellcheck_languages, download_path,
+                open_folder_on_download, tab_layout, ai_model, updated_at
              ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
                 ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30,
-                ?31, ?32
+                ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38
              )"
         } else {
             "UPDATE settings SET
@@ -244,7 +285,8 @@ impl Database {
                 sleep_timeout_minutes = ?20, new_tabs_on_top = ?21, auto_mini_player = ?22,
                 favorites_bar = ?23, spellcheck = ?24, safe_browsing = ?25, auto_update = ?26,
                 search_suggestions = ?27, ask_where_to_save = ?28, language = ?29, translate_to = ?30,
-                app_icon = ?31, updated_at = ?32
+                app_icon = ?31, shortcuts = ?32, spellcheck_languages = ?33, download_path = ?34,
+                open_folder_on_download = ?35, tab_layout = ?36, ai_model = ?37, updated_at = ?38
              WHERE id = ?1"
         };
         conn.execute(
@@ -281,6 +323,12 @@ impl Database {
                 s.language,
                 s.translate_to,
                 s.app_icon,
+                encode_shortcuts(&s.shortcuts),
+                encode_urls(&s.spellcheck_languages),
+                s.download_path,
+                opt_bool_to_int(s.open_folder_on_download),
+                s.tab_layout,
+                s.ai_model,
                 s.updated_at,
             ],
         )?;

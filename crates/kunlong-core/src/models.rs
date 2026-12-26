@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 // ---------------------------------------------------------------------------
 // Spaces
@@ -382,6 +383,70 @@ pub struct ImportBackupResult {
 }
 
 // ---------------------------------------------------------------------------
+// Saved Splits
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedSplitPane {
+    pub url: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedSplit {
+    pub id: String,
+    pub name: String,
+    pub primary: SavedSplitPane,
+    pub secondary: SavedSplitPane,
+    pub ratio: f64,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveSplitData {
+    pub name: String,
+    pub primary: SavedSplitPane,
+    pub secondary: SavedSplitPane,
+    pub ratio: f64,
+}
+
+// ---------------------------------------------------------------------------
+// Downloads
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadRecord {
+    pub id: String,
+    pub filename: String,
+    pub save_path: String,
+    pub total_bytes: i64,
+    pub received_bytes: i64,
+    pub state: String,
+    pub start_time: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_time: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AddDownloadData {
+    pub filename: String,
+    pub save_path: String,
+    pub total_bytes: Option<i64>,
+    pub received_bytes: Option<i64>,
+    pub state: Option<String>,
+    pub start_time: Option<String>,
+    pub end_time: Option<String>,
+    pub url: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
 // Settings (mirrored from desktop src/types/api.d.ts)
 // ---------------------------------------------------------------------------
 
@@ -445,6 +510,18 @@ pub struct Settings {
     pub translate_to: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_icon: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shortcuts: Option<HashMap<String, Vec<String>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spellcheck_languages: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_folder_on_download: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab_layout: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_model: Option<String>,
     pub updated_at: String,
 }
 
@@ -480,4 +557,10 @@ pub struct UpdateSettingsData {
     pub language: Option<String>,
     pub translate_to: Option<String>,
     pub app_icon: Option<String>,
+    pub shortcuts: Option<HashMap<String, Vec<String>>>,
+    pub spellcheck_languages: Option<Vec<String>>,
+    pub download_path: Option<String>,
+    pub open_folder_on_download: Option<bool>,
+    pub tab_layout: Option<String>,
+    pub ai_model: Option<String>,
 }

@@ -1,9 +1,10 @@
 use kunlong_core::{
-    AddBookmarkData, BookmarkItem, CreateSpaceData, CreateTabData, CreateTabGroupData, Database,
-    ExportBackupOptions, ExportBackupPayload, HistoryClearRange, HistoryEntry,
-    HistoryFilterOptions, HistoryListResult, ImportBackupResult, PrivacyEngineState,
-    RecordVisitData, Settings, Space, Tab, TabGroup, UpdateBookmarkData, UpdatePrivacyShieldPrefs,
-    UpdateSettingsData, UpdateSpaceData, UpdateTabData, UpdateTabGroupData,
+    AddBookmarkData, AddDownloadData, BookmarkItem, CreateSpaceData, CreateTabData,
+    CreateTabGroupData, Database, DownloadRecord, ExportBackupOptions, ExportBackupPayload,
+    HistoryClearRange, HistoryEntry, HistoryFilterOptions, HistoryListResult, ImportBackupResult,
+    PrivacyEngineState, RecordVisitData, SaveSplitData, SavedSplit, Settings, Space, Tab, TabGroup,
+    UpdateBookmarkData, UpdatePrivacyShieldPrefs, UpdateSettingsData, UpdateSpaceData,
+    UpdateTabData, UpdateTabGroupData,
 };
 use std::sync::Arc;
 #[cfg(desktop)]
@@ -521,6 +522,52 @@ fn privacy_reset_stats(state: State<'_, AppState>) -> Result<PrivacyEngineState,
 }
 
 // ---------------------------------------------------------------------------
+// Saved Splits
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn splits_list(state: State<'_, AppState>) -> Result<Vec<SavedSplit>, String> {
+    state.db.list_saved_splits().map_err(map_err)
+}
+
+#[tauri::command]
+fn splits_save(state: State<'_, AppState>, data: SaveSplitData) -> Result<SavedSplit, String> {
+    state.db.save_split(data).map_err(map_err)
+}
+
+#[tauri::command]
+fn splits_remove(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    state.db.remove_saved_split(&id).map_err(map_err)
+}
+
+// ---------------------------------------------------------------------------
+// Downloads
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn downloads_list(state: State<'_, AppState>) -> Result<Vec<DownloadRecord>, String> {
+    state.db.list_downloads().map_err(map_err)
+}
+
+#[tauri::command]
+fn downloads_add(
+    state: State<'_, AppState>,
+    data: AddDownloadData,
+) -> Result<DownloadRecord, String> {
+    state.db.add_download(data).map_err(map_err)
+}
+
+#[tauri::command]
+fn downloads_remove(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    state.db.remove_download(&id).map_err(map_err)
+}
+
+#[tauri::command]
+fn downloads_clear(state: State<'_, AppState>) -> Result<bool, String> {
+    state.db.clear_downloads().map_err(map_err)
+}
+
+// ---------------------------------------------------------------------------
 // Backup Export / Import
 // ---------------------------------------------------------------------------
 
@@ -623,6 +670,13 @@ pub fn run() {
             privacy_update_prefs,
             privacy_toggle_whitelist,
             privacy_reset_stats,
+            splits_list,
+            splits_save,
+            splits_remove,
+            downloads_list,
+            downloads_add,
+            downloads_remove,
+            downloads_clear,
             backup_export,
             backup_import,
         ])
