@@ -187,6 +187,17 @@ const DEFAULT_SETTINGS: Settings = {
 
 let toastTimer: number | undefined
 let initPromise: Promise<void> | null = null
+let pendingBackForwardIgnore: { url: string; until: number } | null = null
+
+const NAV_IGNORE_WINDOW_MS = 1200
+
+function setPendingIgnoreUrl(url?: string): void {
+  if (!url || !/^https?:\/\//i.test(url)) {
+    pendingBackForwardIgnore = null
+    return
+  }
+  pendingBackForwardIgnore = { url, until: Date.now() + NAV_IGNORE_WINDOW_MS }
+}
 
 async function runInitialize(set: (partial: Partial<MobileState>) => void): Promise<void> {
   if (!isTauriRuntime()) {
@@ -325,15 +336,19 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     }
     const title = extractTitle(url)
     const activeTab = tabs.find((t) => t.id === activeTabId)
+    pendingBackForwardIgnore = null
 
-    const nextNav = [...navHistory.slice(0, navIndex + 1), url]
-    set({ navHistory: nextNav, navIndex: nextNav.length - 1, activeSheet: 'none' })
+    const currentUrl = navHistory[navIndex]
+    const isDuplicate = Boolean(currentUrl && sameNormalizedUrl(currentUrl, url))
+    const nextNav = isDuplicate ? navHistory : [...navHistory.slice(0, navIndex + 1), url]
+    const nextIdx = isDuplicate ? navIndex : nextNav.length - 1
+    set({ navHistory: nextNav, navIndex: nextIdx, activeSheet: 'none' })
 
     if (activeTabId) {
       const updated = isTauriRuntime()
         ? await tauriApi.tabs.update(activeTabId, { url, title })
         : { ...activeTab!, url, title, lastVisited: new Date().toISOString() }
-      set({ tabs: tabs.map((t) => (t.id === activeTabId ? updated : t)) })
+      set({ tabs: get().tabs.map((t) => (t.id === activeTabId ? updated : t)) })
     }
 
     // Never record private tabs or internal start page to history.
@@ -352,13 +367,33 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     if (!url || !/^https?:\/\//i.test(url)) return
     const { activeTabId, activeSpaceId, tabs, navHistory, navIndex } = get()
     const currentTab = tabs.find((t) => t.id === activeTabId)
-    if (!currentTab || sameNormalizedUrl(currentTab.url, url)) return
+    if (!currentTab || currentTab.url === START_PAGE_URL) return
+    if (sameNormalizedUrl(currentTab.url, url)) return
+
+    if (
+      pendingBackForwardIgnore &&
+      Date.now() < pendingBackForwardIgnore.until &&
+      sameNormalizedUrl(pendingBackForwardIgnore.url, url)
+    ) {
+      return
+    }
+    pendingBackForwardIgnore = null
 
     const title = extractTitle(url)
-    const nextNav = [...navHistory.slice(0, navIndex + 1), url]
+    let nextNav = navHistory
+    let nextIdx = navIndex
+    if (navIndex > 0 && sameNormalizedUrl(navHistory[navIndex - 1], url)) {
+      nextIdx = navIndex - 1
+    } else if (navIndex < navHistory.length - 1 && sameNormalizedUrl(navHistory[navIndex + 1], url)) {
+      nextIdx = navIndex + 1
+    } else {
+      nextNav = [...navHistory.slice(0, navIndex + 1), url]
+      nextIdx = nextNav.length - 1
+    }
+
     set({
       navHistory: nextNav,
-      navIndex: nextNav.length - 1,
+      navIndex: nextIdx,
       tabs: tabs.map((t) => (t.id === activeTabId ? { ...t, url, title } : t))
     })
 
@@ -379,23 +414,35 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   goBack: () => {
     const { navIndex, navHistory, activeTabId, tabs } = get()
     if (navIndex <= 0) return
+    const outgoingUrl = navHistory[navIndex]
     const nextIdx = navIndex - 1
     const url = navHistory[nextIdx]
+    const title = extractTitle(url)
+    setPendingIgnoreUrl(outgoingUrl)
     set({
       navIndex: nextIdx,
-      tabs: tabs.map((t) => (t.id === activeTabId ? { ...t, url, title: extractTitle(url) } : t))
+      tabs: tabs.map((t) => (t.id === activeTabId ? { ...t, url, title } : t))
     })
+    if (isTauriRuntime() && activeTabId) {
+      void tauriApi.tabs.update(activeTabId, { url, title }).catch(() => {})
+    }
   },
 
   goForward: () => {
     const { navIndex, navHistory, activeTabId, tabs } = get()
     if (navIndex >= navHistory.length - 1) return
+    const outgoingUrl = navHistory[navIndex]
     const nextIdx = navIndex + 1
     const url = navHistory[nextIdx]
+    const title = extractTitle(url)
+    setPendingIgnoreUrl(outgoingUrl)
     set({
       navIndex: nextIdx,
-      tabs: tabs.map((t) => (t.id === activeTabId ? { ...t, url, title: extractTitle(url) } : t))
+      tabs: tabs.map((t) => (t.id === activeTabId ? { ...t, url, title } : t))
     })
+    if (isTauriRuntime() && activeTabId) {
+      void tauriApi.tabs.update(activeTabId, { url, title }).catch(() => {})
+    }
   },
 
   // -------------------------------------------------------------------------

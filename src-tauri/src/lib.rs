@@ -75,19 +75,11 @@ async fn browser_webview_sync(
     use tauri::{Emitter, LogicalPosition, LogicalSize, Rect, WebviewUrl};
 
     if !visible || width <= 0.0 || height <= 0.0 {
+        if let Ok(mut bv) = state.browser_view.lock() {
+            bv.last_visible = Some(false);
+        }
         if let Some(webview) = app.get_webview(BROWSER_VIEW_LABEL) {
-            let should_hide = state
-                .browser_view
-                .lock()
-                .map(|mut bv| {
-                    let changed = bv.last_visible != Some(false);
-                    bv.last_visible = Some(false);
-                    changed
-                })
-                .unwrap_or(true);
-            if should_hide {
-                webview.hide().map_err(|e| e.to_string())?;
-            }
+            webview.hide().map_err(|e| e.to_string())?;
         }
         return Ok(true);
     }
@@ -98,16 +90,13 @@ async fn browser_webview_sync(
 
     if let Some(webview) = app.get_webview(BROWSER_VIEW_LABEL) {
         let (should_bounds, should_navigate, should_show) = {
-            let mut bv = state
+            let bv = state
                 .browser_view
                 .lock()
                 .map_err(|_| "browser view state lock poisoned".to_string())?;
             let sb = bv.last_bounds != Some(next_bounds);
             let sn = bv.last_url.as_deref() != Some(normalized.as_str());
             let ss = bv.last_visible != Some(true);
-            bv.last_bounds = Some(next_bounds);
-            bv.last_url = Some(normalized.clone());
-            bv.last_visible = Some(true);
             (sb, sn, ss)
         };
 
@@ -118,14 +107,23 @@ async fn browser_webview_sync(
                     size: LogicalSize::new(width, height).into(),
                 })
                 .map_err(|e| e.to_string())?;
+            if let Ok(mut bv) = state.browser_view.lock() {
+                bv.last_bounds = Some(next_bounds);
+            }
         }
 
         if should_navigate {
             webview.navigate(parsed_url).map_err(|e| e.to_string())?;
+            if let Ok(mut bv) = state.browser_view.lock() {
+                bv.last_url = Some(normalized.clone());
+            }
         }
 
         if should_show {
             webview.show().map_err(|e| e.to_string())?;
+            if let Ok(mut bv) = state.browser_view.lock() {
+                bv.last_visible = Some(true);
+            }
         }
         return Ok(true);
     }
@@ -144,10 +142,22 @@ async fn browser_webview_sync(
         .on_page_load(|webview, payload| {
             let next_url = payload.url().as_str().to_string();
             let app_handle = webview.app_handle();
-            if let Some(app_state) = app_handle.try_state::<AppState>() {
+            let is_hidden = if let Some(app_state) = app_handle.try_state::<AppState>() {
                 if let Ok(mut bv) = app_state.browser_view.lock() {
-                    bv.last_url = Some(next_url.clone());
+                    if bv.last_visible == Some(false) {
+                        true
+                    } else {
+                        bv.last_url = Some(next_url.clone());
+                        false
+                    }
+                } else {
+                    false
                 }
+            } else {
+                false
+            };
+            if is_hidden {
+                return;
             }
             let finished = matches!(payload.event(), PageLoadEvent::Finished);
             let _ = app_handle.emit_to(
@@ -161,13 +171,23 @@ async fn browser_webview_sync(
         });
 
     let parent_window = window.as_ref().window().clone();
-    parent_window
+    let created = parent_window
         .add_child(
             builder,
             LogicalPosition::new(x, y),
             LogicalSize::new(width, height),
         )
         .map_err(|e| e.to_string())?;
+
+    // Guard against a hide request that raced while add_child was running.
+    let should_hide_after_create = state
+        .browser_view
+        .lock()
+        .map(|bv| bv.last_visible == Some(false))
+        .unwrap_or(false);
+    if should_hide_after_create {
+        let _ = created.hide();
+    }
 
     Ok(true)
 }
@@ -608,4 +628,31 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kunlong Mobile");
+}
+
+#[cfg(all(test, desktop))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_allowed_http_url_accepts_http_and_https() {
+        assert!(parse_allowed_http_url("https://www.youtube.com/").is_ok());
+        assert!(parse_allowed_http_url("http://example.com:8080/path?q=1").is_ok());
+    }
+
+    #[test]
+    fn parse_allowed_http_url_rejects_non_http_schemes() {
+        assert!(parse_allowed_http_url("kunlong://start").is_err());
+        assert!(parse_allowed_http_url("javascript:alert(1)").is_err());
+        assert!(parse_allowed_http_url("file:///C:/Windows/System32").is_err());
+        assert!(parse_allowed_http_url("not a url").is_err());
+    }
+
+    #[test]
+    fn browser_view_state_defaults_cleanly() {
+        let state = BrowserViewState::default();
+        assert_eq!(state.last_url, None);
+        assert_eq!(state.last_bounds, None);
+        assert_eq!(state.last_visible, None);
+    }
 }

@@ -148,11 +148,10 @@ export default function App() {
 
     void tauriApi.browserWebview.sync(payload).catch((err) => {
       lastSyncedRef.current = ''
-      if (import.meta.env.DEV) {
-        console.warn('[browserWebview] sync failed:', err)
-      }
+      console.warn('[browserWebview] sync failed:', err)
+      showToast('Browser view failed to update')
     })
-  }, [useNativeWebview, initialized, activeTab?.url, activeSheet])
+  }, [useNativeWebview, initialized, activeTab?.url, activeSheet, showToast])
 
   const scheduleSyncNativeViewport = useCallback(() => {
     if (rafSyncRef.current !== null) return
