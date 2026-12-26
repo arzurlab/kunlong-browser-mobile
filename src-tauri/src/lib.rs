@@ -59,6 +59,41 @@ fn parse_allowed_http_url(raw: &str) -> Result<tauri::Url, String> {
 }
 
 #[cfg(desktop)]
+fn hide_child_webview(app: &tauri::AppHandle, webview: &tauri::Webview) {
+    use tauri::{LogicalPosition, LogicalSize, Rect};
+    let wv = webview.clone();
+    let res = app.run_on_main_thread(move || {
+        if let Err(e) = wv.hide() {
+            eprintln!("[browser-view] hide() failed: {e}");
+        }
+        // On Windows WebView2, a child webview can remain composited above the
+        // parent DOM even after hide(). Collapse and park it off-screen so it
+        // can never occlude StartPage or modal sheets.
+        let zero_bounds = Rect {
+            position: LogicalPosition::new(-10000.0, -10000.0).into(),
+            size: LogicalSize::new(0.0, 0.0).into(),
+        };
+        if let Err(e) = wv.set_bounds(zero_bounds) {
+            eprintln!("[browser-view] set_bounds(0x0) failed ({e}); trying 1x1 off-screen");
+            let tiny_bounds = Rect {
+                position: LogicalPosition::new(-10000.0, -10000.0).into(),
+                size: LogicalSize::new(1.0, 1.0).into(),
+            };
+            if let Err(e2) = wv.set_bounds(tiny_bounds) {
+                eprintln!("[browser-view] set_bounds(1x1 off-screen) failed: {e2}");
+            }
+        }
+        if let Err(e) = wv.hide() {
+            eprintln!("[browser-view] second hide() failed: {e}");
+        }
+    });
+    if let Err(e) = res {
+        eprintln!("[browser-view] run_on_main_thread(hide) failed: {e}");
+        let _ = webview.hide();
+    }
+}
+
+#[cfg(desktop)]
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 async fn browser_webview_sync(
@@ -78,9 +113,10 @@ async fn browser_webview_sync(
     if !visible || width <= 0.0 || height <= 0.0 {
         if let Ok(mut bv) = state.browser_view.lock() {
             bv.last_visible = Some(false);
+            bv.last_bounds = None;
         }
         if let Some(webview) = app.get_webview(BROWSER_VIEW_LABEL) {
-            webview.hide().map_err(|e| e.to_string())?;
+            hide_child_webview(&app, &webview);
         }
         return Ok(true);
     }
@@ -101,31 +137,48 @@ async fn browser_webview_sync(
             (sb, sn, ss)
         };
 
-        if should_bounds {
-            webview
-                .set_bounds(Rect {
-                    position: LogicalPosition::new(x, y).into(),
-                    size: LogicalSize::new(width, height).into(),
-                })
-                .map_err(|e| e.to_string())?;
-            if let Ok(mut bv) = state.browser_view.lock() {
+        {
+            let mut bv = state
+                .browser_view
+                .lock()
+                .map_err(|_| "browser view state lock poisoned".to_string())?;
+            if should_bounds {
                 bv.last_bounds = Some(next_bounds);
             }
-        }
-
-        if should_navigate {
-            webview.navigate(parsed_url).map_err(|e| e.to_string())?;
-            if let Ok(mut bv) = state.browser_view.lock() {
+            if should_navigate {
                 bv.last_url = Some(normalized.clone());
             }
-        }
-
-        if should_show {
-            webview.show().map_err(|e| e.to_string())?;
-            if let Ok(mut bv) = state.browser_view.lock() {
+            if should_show {
                 bv.last_visible = Some(true);
             }
         }
+
+        let wv = webview.clone();
+        let nav_url = parsed_url.clone();
+        app.run_on_main_thread(move || {
+            // Restore bounds FIRST so WebView2 moves back from off-screen
+            // before show() makes it visible again.
+            if should_bounds {
+                let bounds = Rect {
+                    position: LogicalPosition::new(x, y).into(),
+                    size: LogicalSize::new(width, height).into(),
+                };
+                if let Err(e) = wv.set_bounds(bounds) {
+                    eprintln!("[browser-view] set_bounds({x},{y},{width},{height}) failed: {e}");
+                }
+            }
+            if should_navigate {
+                if let Err(e) = wv.navigate(nav_url) {
+                    eprintln!("[browser-view] navigate() failed: {e}");
+                }
+            }
+            if should_show {
+                if let Err(e) = wv.show() {
+                    eprintln!("[browser-view] show() failed: {e}");
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
         return Ok(true);
     }
 
@@ -187,7 +240,10 @@ async fn browser_webview_sync(
         .map(|bv| bv.last_visible == Some(false))
         .unwrap_or(false);
     if should_hide_after_create {
-        let _ = created.hide();
+        if let Ok(mut bv) = state.browser_view.lock() {
+            bv.last_bounds = None;
+        }
+        hide_child_webview(&app, &created);
     }
 
     Ok(true)
@@ -232,12 +288,21 @@ fn browser_webview_set_visible(
 ) -> Result<bool, String> {
     if let Ok(mut bv) = state.browser_view.lock() {
         bv.last_visible = Some(visible);
+        if !visible {
+            bv.last_bounds = None;
+        }
     }
     if let Some(webview) = app.get_webview(BROWSER_VIEW_LABEL) {
         if visible {
-            webview.show().map_err(|e| e.to_string())?;
+            let wv = webview.clone();
+            app.run_on_main_thread(move || {
+                if let Err(e) = wv.show() {
+                    eprintln!("[browser-view] show() failed: {e}");
+                }
+            })
+            .map_err(|e| e.to_string())?;
         } else {
-            webview.hide().map_err(|e| e.to_string())?;
+            hide_child_webview(&app, &webview);
         }
         return Ok(true);
     }
