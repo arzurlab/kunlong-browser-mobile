@@ -147,6 +147,50 @@ export interface ImportBackupResult {
   counts: BackupCounts
 }
 
+export interface SavedSplitPane {
+  url: string
+  title: string
+}
+
+export interface SavedSplit {
+  id: string
+  name: string
+  primary: SavedSplitPane
+  secondary: SavedSplitPane
+  ratio: number
+  createdAt: string
+}
+
+export interface SaveSplitData {
+  name: string
+  primary: SavedSplitPane
+  secondary: SavedSplitPane
+  ratio: number
+}
+
+export interface DownloadRecord {
+  id: string
+  filename: string
+  savePath: string
+  totalBytes: number
+  receivedBytes: number
+  state: string
+  startTime: string
+  endTime?: string
+  url?: string
+}
+
+export interface AddDownloadData {
+  filename: string
+  savePath: string
+  totalBytes?: number
+  receivedBytes?: number
+  state?: string
+  startTime?: string
+  endTime?: string
+  url?: string
+}
+
 export interface Settings {
   id: string
   userId: string
@@ -324,6 +368,17 @@ export interface MobileApi {
     toggleWhitelist: (origin: string) => Promise<PrivacyEngineState>
     resetStats: () => Promise<PrivacyEngineState>
   }
+  splits: {
+    list: () => Promise<SavedSplit[]>
+    save: (data: SaveSplitData) => Promise<SavedSplit>
+    remove: (id: string) => Promise<boolean>
+  }
+  downloads: {
+    list: () => Promise<DownloadRecord[]>
+    add: (data: AddDownloadData) => Promise<DownloadRecord>
+    remove: (id: string) => Promise<boolean>
+    clear: () => Promise<boolean>
+  }
   backup: {
     export: (categories?: string[]) => Promise<ExportBackupPayload>
     import: (rawJson: string, mode: 'merge' | 'replace') => Promise<ImportBackupResult>
@@ -394,6 +449,17 @@ export const tauriApi: MobileApi = {
     updatePrefs: (data) => invoke<PrivacyEngineState>('privacy_update_prefs', { data }),
     toggleWhitelist: (origin) => invoke<PrivacyEngineState>('privacy_toggle_whitelist', { origin }),
     resetStats: () => invoke<PrivacyEngineState>('privacy_reset_stats')
+  },
+  splits: {
+    list: () => invoke<SavedSplit[]>('splits_list'),
+    save: (data) => invoke<SavedSplit>('splits_save', { data }),
+    remove: (id) => invoke<boolean>('splits_remove', { id })
+  },
+  downloads: {
+    list: () => invoke<DownloadRecord[]>('downloads_list'),
+    add: (data) => invoke<DownloadRecord>('downloads_add', { data }),
+    remove: (id) => invoke<boolean>('downloads_remove', { id }),
+    clear: () => invoke<boolean>('downloads_clear')
   },
   backup: {
     export: (categories) => invoke<ExportBackupPayload>('backup_export', { options: categories ? { categories } : undefined }),

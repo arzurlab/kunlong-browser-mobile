@@ -56,7 +56,7 @@ interface MobileState {
   navIndex: number
   toastMessage: string | null
 
-  initialize: () => Promise<void>
+  initialize: (force?: boolean) => Promise<void>
   showToast: (msg: string) => void
   setActiveSheet: (sheet: ActiveSheet) => void
   navigate: (input: string) => Promise<void>
@@ -339,8 +339,8 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     }, 2400)
   },
 
-  initialize: async () => {
-    if (get().initialized) return
+  initialize: async (force = false) => {
+    if (get().initialized && !force) return
     if (initPromise) return initPromise
     initPromise = (async () => {
       try {
@@ -977,7 +977,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   importBackup: async (rawJson, mode) => {
     if (!isTauriRuntime()) return null
     const res = await tauriApi.backup.import(rawJson, mode)
-    await get().initialize()
+    await get().initialize(true)
     get().showToast('Backup imported')
     return res
   },
