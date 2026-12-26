@@ -209,6 +209,12 @@ const DEFAULT_SETTINGS: Settings = {
 let toastTimer: number | undefined
 let initPromise: Promise<void> | null = null
 let pendingBackForwardIgnore: { url: string; until: number } | null = null
+let localIdSeq = 0
+
+function nextLocalId(prefix: string): string {
+  localIdSeq += 1
+  return `${prefix}-${Date.now()}-${localIdSeq}`
+}
 
 const NAV_IGNORE_WINDOW_MS = 1200
 
@@ -514,7 +520,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     if (!isTauriRuntime()) {
       const now = new Date().toISOString()
       const space: Space = {
-        id: `space-${Date.now()}`,
+        id: nextLocalId('space'),
         userId: 'local-user',
         name: data.name,
         color: data.color ?? '#3b82f6',
@@ -597,7 +603,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
           isPrivate
         })
       : {
-          id: `tab-${Date.now()}`,
+          id: nextLocalId('tab'),
           spaceId: activeSpaceId,
           url: targetUrl,
           title: targetTitle,
@@ -738,7 +744,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     if (!spaceId || !name) return
     if (!isTauriRuntime()) {
       const group: TabGroup = {
-        id: `group-${Date.now()}`,
+        id: nextLocalId('group'),
         spaceId,
         parentId: data.parentId ?? null,
         name,
