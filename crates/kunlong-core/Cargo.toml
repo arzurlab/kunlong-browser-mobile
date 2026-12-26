@@ -1,0 +1,15 @@
+[package]
+name = "kunlong-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Shared pure-Rust core for Kunlong Browser Mobile (storage, models, adblock)"
+
+[dependencies]
+serde.workspace = true
+rusqlite.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
