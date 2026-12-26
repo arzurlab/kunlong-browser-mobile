@@ -1,0 +1,99 @@
+name: Check Upstream Desktop Releases
+
+on:
+  schedule:
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check-upstream:
+    name: Check arzurlab/kunlong-browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Check for new desktop release and open issue
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const fs = require('fs');
+            const tracker = JSON.parse(fs.readFileSync('.github/desktop-upstream.json', 'utf8'));
+            const [owner, repo] = tracker.repo.split('/');
+
+            const headers = {
+              Accept: 'application/vnd.github+json',
+              'User-Agent': 'kunlong-mobile-upstream-tracker'
+            };
+
+            const relRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, { headers });
+            if (!relRes.ok) {
+              core.warning(`Could not fetch latest release (${relRes.status})`);
+              return;
+            }
+            const release = await relRes.json();
+            const latestTag = release.tag_name;
+
+            core.info(`Tracked desktop release: ${tracker.lastSeenRelease}`);
+            core.info(`Latest desktop release:  ${latestTag}`);
+
+            if (!latestTag || latestTag === tracker.lastSeenRelease) {
+              core.info('No new upstream desktop release.');
+              return;
+            }
+
+            const title = `Upstream desktop release: ${latestTag}`;
+            const { data: openIssues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              per_page: 50
+            });
+            if (openIssues.some((i) => i.title === title)) {
+              core.info(`Issue already open for ${latestTag}.`);
+              return;
+            }
+
+            let commitLines = '';
+            try {
+              const cmpRes = await fetch(
+                `https://api.github.com/repos/${owner}/${repo}/compare/${tracker.lastSeenRelease}...${latestTag}`,
+                { headers }
+              );
+              if (cmpRes.ok) {
+                const cmp = await cmpRes.json();
+                commitLines = (cmp.commits || [])
+                  .slice(-20)
+                  .map((c) => `- \`${c.sha.slice(0, 7)}\` ${c.commit.message.split('\n')[0]}`)
+                  .join('\n');
+              }
+            } catch (err) {
+              core.warning(`Failed to compare releases: ${err.message}`);
+            }
+
+            const body = [
+              `A new release is available in the upstream desktop repository: **[${tracker.repo} ${latestTag}](${release.html_url})**`,
+              '',
+              release.body ? `### Release Notes\n${release.body}\n` : '',
+              commitLines ? `### Commits Since ${tracker.lastSeenRelease}\n${commitLines}\n` : '',
+              '### Mobile Follow-up Checklist',
+              '- [ ] Review new desktop features for mobile parity',
+              '- [ ] Port shared data/logic changes into `crates/kunlong-core`',
+              '- [ ] Port applicable UI/UX changes into `src/`',
+              `- [ ] Update \`.github/desktop-upstream.json\` to \`${latestTag}\``
+            ]
+              .filter(Boolean)
+              .join('\n');
+
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title,
+              body
+            });
+            core.info(`Opened tracking issue for ${latestTag}.`);
