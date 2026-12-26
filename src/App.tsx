@@ -403,7 +403,7 @@ export default function App() {
 
       {/* Bottom mobile browser bar */}
       <footer
-        className="relative border-t px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
+        className="relative z-10 border-t px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
         style={{ borderColor: 'var(--kl-border)', backgroundColor: 'var(--kl-chrome)' }}
       >
         {/* Local suggestions dropdown */}

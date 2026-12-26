@@ -264,58 +264,155 @@ async function runInitialize(set: (partial: Partial<MobileState>) => void): Prom
     return
   }
 
-  const [coreVersion, spaces, bookmarks, bookmarkFolders, historyRes, settings, privacy] =
-    await Promise.all([
-      tauriApi.app.getCoreVersion(),
-      tauriApi.spaces.list(),
-      tauriApi.bookmarks.list(),
-      tauriApi.bookmarks.folders(),
-      tauriApi.history.getHistory({ limit: 150 }),
-      tauriApi.settings.get(),
-      tauriApi.privacy.getState()
+  try {
+    const [coreVersion, spaces, bookmarks, bookmarkFolders, historyRes, settings, privacy] =
+      await Promise.all([
+        tauriApi.app.getCoreVersion().catch((err) => {
+          console.warn('[init] getCoreVersion failed:', err)
+          return '0.1.1'
+        }),
+        tauriApi.spaces.list().catch((err) => {
+          console.warn('[init] spaces.list failed:', err)
+          return [] as Space[]
+        }),
+        tauriApi.bookmarks.list().catch((err) => {
+          console.warn('[init] bookmarks.list failed:', err)
+          return [] as BookmarkItem[]
+        }),
+        tauriApi.bookmarks.folders().catch((err) => {
+          console.warn('[init] bookmarks.folders failed:', err)
+          return [] as string[]
+        }),
+        tauriApi.history.getHistory({ limit: 150 }).catch((err) => {
+          console.warn('[init] history.getHistory failed:', err)
+          return { entries: [] as HistoryEntry[], total: 0 }
+        }),
+        tauriApi.settings.get().catch((err) => {
+          console.warn('[init] settings.get failed:', err)
+          return DEFAULT_SETTINGS
+        }),
+        tauriApi.privacy.getState().catch((err) => {
+          console.warn('[init] privacy.getState failed:', err)
+          return DEFAULT_PRIVACY
+        })
+      ])
+
+    let activeSpace = spaces.find((s) => s.isActive) ?? spaces[0]
+    if (!activeSpace) {
+      activeSpace = await tauriApi.spaces
+        .create({
+          name: 'Personal',
+          initialUrl: START_PAGE_URL,
+          initialTitle: 'Start Page'
+        })
+        .catch((err) => {
+          console.warn('[init] spaces.create failed:', err)
+          const now = new Date().toISOString()
+          return {
+            id: nextLocalId('space'),
+            userId: 'local-user',
+            name: 'Personal',
+            color: '#3b82f6',
+            icon: 'globe',
+            order: 0,
+            isActive: true,
+            createdAt: now,
+            updatedAt: now
+          } satisfies Space
+        })
+    }
+
+    let [tabs, groups] = await Promise.all([
+      tauriApi.tabs.list(activeSpace.id).catch((err) => {
+        console.warn('[init] tabs.list failed:', err)
+        return [] as Tab[]
+      }),
+      tauriApi.groups.list(activeSpace.id).catch(() => [] as TabGroup[])
     ])
+    if (tabs.length === 0) {
+      const initialUrl =
+        settings.newTabPage === 'command-bar' ? 'https://duckduckgo.com' : START_PAGE_URL
+      const initialTitle = initialUrl === START_PAGE_URL ? 'Start Page' : 'DuckDuckGo'
+      const initial = await tauriApi.tabs
+        .create({
+          spaceId: activeSpace.id,
+          url: initialUrl,
+          title: initialTitle
+        })
+        .catch((err) => {
+          console.warn('[init] tabs.create failed:', err)
+          const now = new Date().toISOString()
+          return {
+            id: nextLocalId('tab'),
+            spaceId: activeSpace.id,
+            url: initialUrl,
+            title: initialTitle,
+            isPinned: false,
+            order: 0,
+            lastVisited: now,
+            createdAt: now
+          } satisfies Tab
+        })
+      tabs = [initial]
+    }
 
-  let activeSpace = spaces.find((s) => s.isActive) ?? spaces[0]
-  if (!activeSpace) {
-    activeSpace = await tauriApi.spaces.create({
+    const notes = await tauriApi.notes.get(activeSpace.id).catch(() => '')
+    const activeTab = tabs[0]
+    set({
+      initialized: true,
+      coreVersion,
+      spaces: spaces.length > 0 ? spaces : [activeSpace],
+      activeSpaceId: activeSpace.id,
+      tabs,
+      groups,
+      activeTabId: activeTab.id,
+      bookmarks,
+      bookmarkFolders,
+      history: historyRes.entries,
+      notes,
+      privacy,
+      settings,
+      navHistory: [activeTab.url],
+      navIndex: 0
+    })
+  } catch (err) {
+    console.warn('[init] unexpected failure, falling back to safe defaults:', err)
+    const now = new Date().toISOString()
+    const space: Space = {
+      id: nextLocalId('space'),
+      userId: 'local-user',
       name: 'Personal',
-      initialUrl: 'https://duckduckgo.com',
-      initialTitle: 'DuckDuckGo'
+      color: '#3b82f6',
+      icon: 'globe',
+      order: 0,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now
+    }
+    const tab: Tab = {
+      id: nextLocalId('tab'),
+      spaceId: space.id,
+      url: START_PAGE_URL,
+      title: 'Start Page',
+      isPinned: false,
+      order: 0,
+      lastVisited: now,
+      createdAt: now
+    }
+    set({
+      initialized: true,
+      spaces: [space],
+      activeSpaceId: space.id,
+      tabs: [tab],
+      groups: [],
+      activeTabId: tab.id,
+      settings: DEFAULT_SETTINGS,
+      privacy: DEFAULT_PRIVACY,
+      navHistory: [tab.url],
+      navIndex: 0,
+      toastMessage: 'Started with fallback defaults'
     })
   }
-
-  let [tabs, groups] = await Promise.all([
-    tauriApi.tabs.list(activeSpace.id),
-    tauriApi.groups.list(activeSpace.id).catch(() => [] as TabGroup[])
-  ])
-  if (tabs.length === 0) {
-    const initial = await tauriApi.tabs.create({
-      spaceId: activeSpace.id,
-      url: settings.newTabPage === 'start-page' ? START_PAGE_URL : 'https://duckduckgo.com',
-      title: settings.newTabPage === 'start-page' ? 'Start Page' : 'DuckDuckGo'
-    })
-    tabs = [initial]
-  }
-
-  const notes = await tauriApi.notes.get(activeSpace.id).catch(() => '')
-  const activeTab = tabs[0]
-  set({
-    initialized: true,
-    coreVersion,
-    spaces: spaces.length > 0 ? spaces : [activeSpace],
-    activeSpaceId: activeSpace.id,
-    tabs,
-    groups,
-    activeTabId: activeTab.id,
-    bookmarks,
-    bookmarkFolders,
-    history: historyRes.entries,
-    notes,
-    privacy,
-    settings,
-    navHistory: [activeTab.url],
-    navIndex: 0
-  })
 }
 
 export const useMobileStore = create<MobileState>((set, get) => ({
