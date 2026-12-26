@@ -20,3 +20,15 @@ uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2"
 kunlong-core = { path = "crates/kunlong-core" }
+
+[profile.dev]
+# Line tables only: faster link times and smaller target/ on local dev.
+debug = 1
+
+[profile.release]
+# Optimize for mobile binary size and startup speed.
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

@@ -6,6 +6,13 @@ const host = process.env.TAURI_DEV_HOST
 export default defineConfig({
   plugins: [react()],
   clearScreen: false,
+  build: {
+    target: ['es2021', 'safari15'],
+    minify: 'esbuild',
+    sourcemap: false,
+    reportCompressedSize: false,
+    chunkSizeWarningLimit: 600
+  },
   server: {
     port: 1420,
     strictPort: true,
