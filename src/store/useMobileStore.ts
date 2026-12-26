@@ -40,6 +40,7 @@ interface MobileState {
   deleteHistoryItem: (id: string) => Promise<void>
   clearHistory: (range?: HistoryClearRange) => Promise<void>
   updateSearchEngine: (engine: string) => Promise<void>
+  updateAppIcon: (appIcon: string) => Promise<void>
 }
 
 function normalizeInputToUrl(raw: string, searchEngine: string): string {
@@ -333,6 +334,29 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   updateSearchEngine: async (defaultSearchEngine) => {
     if (!isTauriRuntime()) return
     const settings = await tauriApi.settings.update({ defaultSearchEngine })
+    set({ settings })
+  },
+
+  updateAppIcon: async (appIcon) => {
+    if (!isTauriRuntime()) {
+      const prev = get().settings
+      const now = new Date().toISOString()
+      set({
+        settings: prev
+          ? { ...prev, appIcon, updatedAt: now }
+          : {
+              id: 'preview-settings',
+              userId: 'local-user',
+              defaultSearchEngine: 'duckduckgo',
+              theme: 'system',
+              sidebarCollapsed: false,
+              appIcon,
+              updatedAt: now
+            }
+      })
+      return
+    }
+    const settings = await tauriApi.settings.update({ appIcon })
     set({ settings })
   }
 }))

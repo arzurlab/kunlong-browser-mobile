@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useMobileStore } from './store/useMobileStore'
+import { getAppIconSrc } from './constants/appIcons'
 import { TabSwitcher } from './components/TabSwitcher'
 import { BookmarksSheet } from './components/BookmarksSheet'
 import { HistorySheet } from './components/HistorySheet'
@@ -23,6 +24,7 @@ export default function App() {
     tabs,
     activeTabId,
     bookmarks,
+    settings,
     activeSheet,
     navIndex,
     navHistory,
@@ -47,6 +49,13 @@ export default function App() {
       setAddressInput(activeTab.url)
     }
   }, [activeTab?.url])
+
+  useEffect(() => {
+    const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+    if (iconLink) {
+      iconLink.href = getAppIconSrc(settings?.appIcon)
+    }
+  }, [settings?.appIcon])
 
   const isBookmarked = Boolean(activeTab && bookmarks.some((b) => b.url === activeTab.url))
 

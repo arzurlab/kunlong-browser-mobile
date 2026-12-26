@@ -68,6 +68,7 @@ export interface Settings {
   webColorScheme?: string
   safeBrowsing?: boolean
   language?: string
+  appIcon?: string
   updatedAt: string
 }
 
@@ -145,6 +146,7 @@ export interface UpdateSettingsData {
   webColorScheme?: string
   safeBrowsing?: boolean
   language?: string
+  appIcon?: string
 }
 
 export interface MobileApi {

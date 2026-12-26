@@ -10,7 +10,7 @@ impl Database {
         let existing: Option<Settings> = conn
             .query_row(
                 "SELECT id, user_id, default_search_engine, theme, sidebar_collapsed,
-                        blur_links, accent_preset, web_color_scheme, safe_browsing, language, updated_at
+                        blur_links, accent_preset, web_color_scheme, safe_browsing, language, app_icon, updated_at
                  FROM settings WHERE id = ?1",
                 params![DEFAULT_SETTINGS_ID],
                 |row| {
@@ -25,7 +25,8 @@ impl Database {
                         web_color_scheme: row.get(7)?,
                         safe_browsing: int_to_opt_bool(row.get(8)?),
                         language: row.get(9)?,
-                        updated_at: row.get(10)?,
+                        app_icon: row.get(10)?,
+                        updated_at: row.get(11)?,
                     })
                 },
             )
@@ -46,13 +47,14 @@ impl Database {
             web_color_scheme: Some("match-browser".to_string()),
             safe_browsing: Some(true),
             language: Some("system".to_string()),
+            app_icon: Some("bright-vibe".to_string()),
             updated_at: now_iso(),
         };
 
         conn.execute(
             "INSERT INTO settings (id, user_id, default_search_engine, theme, sidebar_collapsed,
-                                   blur_links, accent_preset, web_color_scheme, safe_browsing, language, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                                   blur_links, accent_preset, web_color_scheme, safe_browsing, language, app_icon, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 settings.id,
                 settings.user_id,
@@ -64,6 +66,7 @@ impl Database {
                 settings.web_color_scheme,
                 opt_bool_to_int(settings.safe_browsing),
                 settings.language,
+                settings.app_icon,
                 settings.updated_at,
             ],
         )?;
@@ -96,14 +99,17 @@ impl Database {
         if let Some(language) = data.language {
             settings.language = Some(language);
         }
+        if let Some(app_icon) = data.app_icon {
+            settings.app_icon = Some(app_icon);
+        }
         settings.updated_at = now_iso();
 
         let conn = self.lock()?;
         conn.execute(
             "UPDATE settings
              SET default_search_engine = ?1, theme = ?2, sidebar_collapsed = ?3, blur_links = ?4,
-                 accent_preset = ?5, web_color_scheme = ?6, safe_browsing = ?7, language = ?8, updated_at = ?9
-             WHERE id = ?10",
+                 accent_preset = ?5, web_color_scheme = ?6, safe_browsing = ?7, language = ?8, app_icon = ?9, updated_at = ?10
+             WHERE id = ?11",
             params![
                 settings.default_search_engine,
                 settings.theme,
@@ -113,6 +119,7 @@ impl Database {
                 settings.web_color_scheme,
                 opt_bool_to_int(settings.safe_browsing),
                 settings.language,
+                settings.app_icon,
                 settings.updated_at,
                 settings.id,
             ],

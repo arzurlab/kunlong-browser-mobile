@@ -232,6 +232,8 @@ pub struct Settings {
     pub safe_browsing: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_icon: Option<String>,
     pub updated_at: String,
 }
 
@@ -246,4 +248,5 @@ pub struct UpdateSettingsData {
     pub web_color_scheme: Option<String>,
     pub safe_browsing: Option<bool>,
     pub language: Option<String>,
+    pub app_icon: Option<String>,
 }

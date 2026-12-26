@@ -154,10 +154,20 @@ impl Database {
                 web_color_scheme      TEXT,
                 safe_browsing         INTEGER,
                 language              TEXT,
+                app_icon              TEXT,
                 updated_at            TEXT NOT NULL
             );
             "#,
         )?;
+        // Migrate existing databases created before app_icon was added.
+        let has_app_icon: bool = conn
+            .prepare("PRAGMA table_info(settings)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .filter_map(Result::ok)
+            .any(|col| col == "app_icon");
+        if !has_app_icon {
+            conn.execute("ALTER TABLE settings ADD COLUMN app_icon TEXT", [])?;
+        }
         Ok(())
     }
 }
