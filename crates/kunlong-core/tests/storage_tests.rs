@@ -1,7 +1,8 @@
 use kunlong_core::{
-    AddBookmarkData, CreateSpaceData, CreateTabData, Database, HistoryClearRange,
-    HistoryFilterOptions, RecordVisitData, UpdateBookmarkData, UpdateSettingsData,
-    UpdateSpaceData, UpdateTabData,
+    AddBookmarkData, CreateSpaceData, CreateTabData, CreateTabGroupData, Database,
+    ExportBackupOptions, HistoryClearRange, HistoryFilterOptions, RecordVisitData,
+    UpdateBookmarkData, UpdatePrivacyShieldPrefs, UpdateSettingsData, UpdateSpaceData,
+    UpdateTabData, UpdateTabGroupData,
 };
 
 #[test]
@@ -222,4 +223,118 @@ fn spaces_tabs_notes_and_settings_crud() {
         .unwrap();
     assert_eq!(updated_settings.default_search_engine, "google");
     assert_eq!(updated_settings.theme, "dark");
+}
+
+#[test]
+fn privacy_groups_extended_settings_and_backup() {
+    let db = Database::open_in_memory().unwrap();
+
+    // Extended settings & reset
+    let updated = db
+        .update_settings(UpdateSettingsData {
+            default_search_engine: Some("brave".into()),
+            accent_preset: Some("ide-tokyo-night".into()),
+            browser_font: Some("jetbrains-mono".into()),
+            default_zoom: Some(250), // clamped to 200
+            startup_behavior: Some("custom-urls".into()),
+            startup_custom_urls: Some(vec!["https://github.com".into()]),
+            new_tab_page: Some("start-page".into()),
+            favorites_bar: Some("always".into()),
+            sleep_timeout_minutes: Some(1), // clamped to 5
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(updated.default_search_engine, "brave");
+    assert_eq!(updated.accent_preset.as_deref(), Some("ide-tokyo-night"));
+    assert_eq!(updated.browser_font.as_deref(), Some("jetbrains-mono"));
+    assert_eq!(updated.default_zoom, Some(200));
+    assert_eq!(updated.sleep_timeout_minutes, Some(5));
+    assert_eq!(
+        updated.startup_custom_urls,
+        Some(vec!["https://github.com".into()])
+    );
+
+    let reset = db.reset_settings().unwrap();
+    assert_eq!(reset.default_search_engine, "duckduckgo");
+    assert_eq!(reset.default_zoom, Some(100));
+
+    // Privacy Shield prefs + whitelist
+    let initial_privacy = db.get_privacy_state().unwrap();
+    assert_eq!(initial_privacy.master_status, "ACTIVE");
+
+    let whitelisted = db.toggle_privacy_whitelist("https://example.com").unwrap();
+    assert_eq!(
+        whitelisted.prefs.whitelisted_origins,
+        vec!["https://example.com".to_string()]
+    );
+    let partial = db
+        .update_privacy_prefs(UpdatePrivacyShieldPrefs {
+            ad_blocker_enabled: Some(false),
+            proxy_mode: Some("custom".into()),
+            proxy_url: Some("socks5://127.0.0.1:9050".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(partial.master_status, "PARTIALLY_ACTIVE");
+    assert_eq!(partial.prefs.proxy_mode, "custom");
+
+    // Tab groups CRUD
+    let space = db
+        .create_space(CreateSpaceData {
+            name: "Main".into(),
+            isolated: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(space.isolated, Some(true));
+    let group = db
+        .create_tab_group(CreateTabGroupData {
+            space_id: space.id.clone(),
+            name: "Research".into(),
+            color: Some("#8b5cf6".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let updated_group = db
+        .update_tab_group(
+            &group.id,
+            UpdateTabGroupData {
+                collapsed: Some(true),
+                open_links_in_group: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(updated_group.collapsed);
+    assert!(updated_group.open_links_in_group);
+    assert_eq!(db.list_tab_groups(&space.id).unwrap().len(), 1);
+    assert!(db.remove_tab_group(&group.id).unwrap());
+    assert!(db.list_tab_groups(&space.id).unwrap().is_empty());
+
+    // Backup export + import into a fresh DB
+    db.save_note(&space.id, "Desktop parity note").unwrap();
+    db.add_bookmark(AddBookmarkData {
+        url: "https://kunlong.app".into(),
+        title: "Kunlong".into(),
+        ..Default::default()
+    })
+    .unwrap();
+
+    let exported = db
+        .export_backup(ExportBackupOptions { categories: None })
+        .unwrap();
+    assert_eq!(exported.counts.spaces, 1);
+    assert_eq!(exported.counts.bookmarks, 1);
+    assert_eq!(exported.counts.notes, 1);
+
+    let db2 = Database::open_in_memory().unwrap();
+    let imported = db2.import_backup(&exported.json, "replace").unwrap();
+    assert!(imported.success);
+    assert_eq!(imported.counts.spaces, 1);
+    assert_eq!(imported.counts.bookmarks, 1);
+    assert_eq!(db2.get_note(&space.id).unwrap(), "Desktop parity note");
+    assert_eq!(
+        db2.get_privacy_state().unwrap().prefs.proxy_mode,
+        "custom"
+    );
 }

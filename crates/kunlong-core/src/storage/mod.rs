@@ -1,6 +1,9 @@
+pub mod backup;
 pub mod bookmarks;
+pub mod groups;
 pub mod history;
 pub mod notes;
+pub mod privacy;
 pub mod settings;
 pub mod spaces;
 pub mod tabs;
@@ -144,29 +147,99 @@ impl Database {
             );
 
             CREATE TABLE IF NOT EXISTS settings (
-                id                    TEXT PRIMARY KEY,
-                user_id               TEXT NOT NULL,
-                default_search_engine TEXT NOT NULL,
-                theme                 TEXT NOT NULL,
-                sidebar_collapsed     INTEGER NOT NULL DEFAULT 0,
-                blur_links            INTEGER,
-                accent_preset         TEXT,
-                web_color_scheme      TEXT,
-                safe_browsing         INTEGER,
-                language              TEXT,
-                app_icon              TEXT,
-                updated_at            TEXT NOT NULL
+                id                          TEXT PRIMARY KEY,
+                user_id                     TEXT NOT NULL,
+                default_search_engine       TEXT NOT NULL,
+                theme                       TEXT NOT NULL,
+                sidebar_collapsed           INTEGER NOT NULL DEFAULT 0,
+                blur_links                  INTEGER,
+                accent_color                TEXT,
+                accent_preset               TEXT,
+                web_color_scheme            TEXT,
+                smooth_scrolling            INTEGER,
+                theme_animations            INTEGER,
+                start_page_scene_animations INTEGER,
+                browser_font                TEXT,
+                startup_behavior            TEXT,
+                startup_custom_urls         TEXT,
+                new_tab_page                TEXT,
+                default_zoom                INTEGER,
+                auto_archive_duration       TEXT,
+                memory_saver_enabled        INTEGER,
+                sleep_timeout_minutes       INTEGER,
+                new_tabs_on_top             INTEGER,
+                auto_mini_player            INTEGER,
+                favorites_bar               TEXT,
+                spellcheck                  INTEGER,
+                safe_browsing               INTEGER,
+                auto_update                 INTEGER,
+                search_suggestions          INTEGER,
+                ask_where_to_save           INTEGER,
+                language                    TEXT,
+                translate_to                TEXT,
+                app_icon                    TEXT,
+                updated_at                  TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS tab_groups (
+                id                  TEXT PRIMARY KEY,
+                space_id            TEXT NOT NULL,
+                parent_id           TEXT,
+                name                TEXT NOT NULL,
+                color               TEXT,
+                collapsed           INTEGER NOT NULL DEFAULT 0,
+                sort_order          INTEGER NOT NULL DEFAULT 0,
+                open_links_in_group INTEGER NOT NULL DEFAULT 0,
+                created_at          TEXT NOT NULL,
+                FOREIGN KEY (space_id) REFERENCES spaces(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_tab_groups_space_order ON tab_groups(space_id, sort_order);
+
+            CREATE TABLE IF NOT EXISTS privacy_state (
+                id         TEXT PRIMARY KEY,
+                prefs_json TEXT NOT NULL,
+                stats_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
             );
             "#,
         )?;
-        // Migrate existing databases created before app_icon was added.
-        let has_app_icon: bool = conn
+        // Migrate existing databases created before newer settings columns were added.
+        let existing_cols: Vec<String> = conn
             .prepare("PRAGMA table_info(settings)")?
             .query_map([], |row| row.get::<_, String>(1))?
             .filter_map(Result::ok)
-            .any(|col| col == "app_icon");
-        if !has_app_icon {
-            conn.execute("ALTER TABLE settings ADD COLUMN app_icon TEXT", [])?;
+            .collect();
+        let migrations: &[(&str, &str)] = &[
+            ("accent_color", "TEXT"),
+            ("smooth_scrolling", "INTEGER"),
+            ("theme_animations", "INTEGER"),
+            ("start_page_scene_animations", "INTEGER"),
+            ("browser_font", "TEXT"),
+            ("startup_behavior", "TEXT"),
+            ("startup_custom_urls", "TEXT"),
+            ("new_tab_page", "TEXT"),
+            ("default_zoom", "INTEGER"),
+            ("auto_archive_duration", "TEXT"),
+            ("memory_saver_enabled", "INTEGER"),
+            ("sleep_timeout_minutes", "INTEGER"),
+            ("new_tabs_on_top", "INTEGER"),
+            ("auto_mini_player", "INTEGER"),
+            ("favorites_bar", "TEXT"),
+            ("spellcheck", "INTEGER"),
+            ("auto_update", "INTEGER"),
+            ("search_suggestions", "INTEGER"),
+            ("ask_where_to_save", "INTEGER"),
+            ("translate_to", "TEXT"),
+            ("app_icon", "TEXT"),
+        ];
+        for (col, sql_type) in migrations {
+            if !existing_cols.iter().any(|c| c == col) {
+                conn.execute(
+                    &format!("ALTER TABLE settings ADD COLUMN {col} {sql_type}"),
+                    [],
+                )?;
+            }
         }
         Ok(())
     }

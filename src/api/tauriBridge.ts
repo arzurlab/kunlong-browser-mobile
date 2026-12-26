@@ -23,8 +23,39 @@ export interface Tab {
   order: number
   lastVisited: string
   createdAt: string
+  isAudible?: boolean
+  isMuted?: boolean
+  isSleeping?: boolean
   isPrivate?: boolean
   groupId?: string | null
+}
+
+export interface TabGroup {
+  id: string
+  spaceId: string
+  parentId: string | null
+  name: string
+  color: string | null
+  collapsed: boolean
+  order: number
+  openLinksInGroup: boolean
+  createdAt: string
+}
+
+export interface CreateTabGroupData {
+  spaceId: string
+  name: string
+  parentId?: string | null
+  color?: string | null
+}
+
+export interface UpdateTabGroupData {
+  name?: string
+  color?: string | null
+  collapsed?: boolean
+  parentId?: string | null
+  order?: number
+  openLinksInGroup?: boolean
 }
 
 export interface BookmarkItem {
@@ -57,6 +88,65 @@ export interface HistoryListResult {
 
 export type HistoryClearRange = 'last-hour' | 'today' | 'last-7-days' | 'all'
 
+export interface PrivacyShieldPrefs {
+  adBlockerEnabled: boolean
+  trackerProtection: boolean
+  fingerprintResistance: boolean
+  httpsOnlyMode: boolean
+  dnsOverHttps: boolean
+  dohProvider: string
+  webrtcProtection: boolean
+  globalPrivacyControl: boolean
+  stripTrackingParams: boolean
+  blockThirdPartyCookies: boolean
+  clearCacheOnExit: boolean
+  blockPings: boolean
+  strictReferrer: boolean
+  spoofLanguage: boolean
+  blockCookieBanners: boolean
+  proxyMode: string
+  proxyUrl: string
+  whitelistedOrigins: string[]
+}
+
+export interface PrivacyStats {
+  adsBlockedTotal: number
+  trackersBlockedTotal: number
+  fingerprintProbesBlockedTotal: number
+  httpsUpgradesTotal: number
+}
+
+export interface PrivacyEngineState {
+  prefs: PrivacyShieldPrefs
+  masterStatus: 'ACTIVE' | 'PARTIALLY_ACTIVE' | 'OFF' | string
+  stats: PrivacyStats
+}
+
+export interface BackupCounts {
+  spaces: number
+  tabs: number
+  bookmarks: number
+  history: number
+  notes: number
+  hasSettings: boolean
+  hasPrivacy: boolean
+}
+
+export interface ExportBackupPayload {
+  version: number
+  appName: string
+  exportedAt: string
+  categories: string[]
+  counts: BackupCounts
+  json: string
+}
+
+export interface ImportBackupResult {
+  success: boolean
+  mode: 'merge' | 'replace' | string
+  counts: BackupCounts
+}
+
 export interface Settings {
   id: string
   userId: string
@@ -64,10 +154,30 @@ export interface Settings {
   theme: string
   sidebarCollapsed: boolean
   blurLinks?: boolean
+  accentColor?: string
   accentPreset?: string
   webColorScheme?: string
+  smoothScrolling?: boolean
+  themeAnimations?: boolean
+  startPageSceneAnimations?: boolean
+  browserFont?: string
+  startupBehavior?: string
+  startupCustomUrls?: string[]
+  newTabPage?: string
+  defaultZoom?: number
+  autoArchiveDuration?: string
+  memorySaverEnabled?: boolean
+  sleepTimeoutMinutes?: number
+  newTabsOnTop?: boolean
+  autoMiniPlayer?: boolean
+  favoritesBar?: string
+  spellcheck?: boolean
   safeBrowsing?: boolean
+  autoUpdate?: boolean
+  searchSuggestions?: boolean
+  askWhereToSave?: boolean
   language?: string
+  translateTo?: string
   appIcon?: string
   updatedAt: string
 }
@@ -137,21 +247,26 @@ export interface HistoryFilterOptions {
   endDate?: string
 }
 
-export interface UpdateSettingsData {
-  defaultSearchEngine?: string
-  theme?: string
-  sidebarCollapsed?: boolean
-  blurLinks?: boolean
-  accentPreset?: string
-  webColorScheme?: string
-  safeBrowsing?: boolean
-  language?: string
-  appIcon?: string
+export type UpdateSettingsData = Partial<Omit<Settings, 'id' | 'userId' | 'updatedAt'>>
+
+export interface BrowserWebviewSyncOptions {
+  url: string
+  x: number
+  y: number
+  width: number
+  height: number
+  visible: boolean
 }
 
 export interface MobileApi {
   app: {
     getCoreVersion: () => Promise<string>
+  }
+  browserWebview: {
+    isSupported: () => Promise<boolean>
+    sync: (options: BrowserWebviewSyncOptions) => Promise<boolean>
+    reload: () => Promise<boolean>
+    setVisible: (visible: boolean) => Promise<boolean>
   }
   tabs: {
     list: (spaceId: string) => Promise<Tab[]>
@@ -159,6 +274,12 @@ export interface MobileApi {
     update: (id: string, data: UpdateTabData) => Promise<Tab>
     remove: (id: string) => Promise<boolean>
     reorder: (spaceId: string, orderedIds: string[]) => Promise<Tab[]>
+  }
+  groups: {
+    list: (spaceId: string) => Promise<TabGroup[]>
+    create: (data: CreateTabGroupData) => Promise<TabGroup>
+    update: (id: string, data: UpdateTabGroupData) => Promise<TabGroup>
+    remove: (id: string) => Promise<boolean>
   }
   spaces: {
     list: () => Promise<Space[]>
@@ -191,19 +312,32 @@ export interface MobileApi {
     get: (spaceId: string) => Promise<string>
     save: (spaceId: string, content: string) => Promise<boolean>
   }
+  privacy: {
+    getState: () => Promise<PrivacyEngineState>
+    updatePrefs: (data: Partial<PrivacyShieldPrefs>) => Promise<PrivacyEngineState>
+    toggleWhitelist: (origin: string) => Promise<PrivacyEngineState>
+    resetStats: () => Promise<PrivacyEngineState>
+  }
+  backup: {
+    export: (categories?: string[]) => Promise<ExportBackupPayload>
+    import: (rawJson: string, mode: 'merge' | 'replace') => Promise<ImportBackupResult>
+  }
   settings: {
     get: () => Promise<Settings>
     update: (data: UpdateSettingsData) => Promise<Settings>
+    reset: () => Promise<Settings>
   }
 }
 
-/**
- * Tauri v2 bridge implementing the same `window.api` contract shape as
- * desktop `electron/preload.ts` for bookmarks, history, spaces, tabs, notes, and settings.
- */
 export const tauriApi: MobileApi = {
   app: {
     getCoreVersion: () => invoke<string>('core_version')
+  },
+  browserWebview: {
+    isSupported: () => invoke<boolean>('browser_webview_supported'),
+    sync: (options) => invoke<boolean>('browser_webview_sync', { ...options }),
+    reload: () => invoke<boolean>('browser_webview_reload'),
+    setVisible: (visible) => invoke<boolean>('browser_webview_set_visible', { visible })
   },
   tabs: {
     list: (spaceId) => invoke<Tab[]>('tabs_list', { spaceId }),
@@ -211,6 +345,12 @@ export const tauriApi: MobileApi = {
     update: (id, data) => invoke<Tab>('tabs_update', { id, data }),
     remove: (id) => invoke<boolean>('tabs_remove', { id }),
     reorder: (spaceId, orderedIds) => invoke<Tab[]>('tabs_reorder', { spaceId, orderedIds })
+  },
+  groups: {
+    list: (spaceId) => invoke<TabGroup[]>('groups_list', { spaceId }),
+    create: (data) => invoke<TabGroup>('groups_create', { data }),
+    update: (id, data) => invoke<TabGroup>('groups_update', { id, data }),
+    remove: (id) => invoke<boolean>('groups_remove', { id })
   },
   spaces: {
     list: () => invoke<Space[]>('spaces_list'),
@@ -243,9 +383,20 @@ export const tauriApi: MobileApi = {
     get: (spaceId) => invoke<string>('notes_get', { spaceId }),
     save: (spaceId, content) => invoke<boolean>('notes_save', { spaceId, content })
   },
+  privacy: {
+    getState: () => invoke<PrivacyEngineState>('privacy_get_state'),
+    updatePrefs: (data) => invoke<PrivacyEngineState>('privacy_update_prefs', { data }),
+    toggleWhitelist: (origin) => invoke<PrivacyEngineState>('privacy_toggle_whitelist', { origin }),
+    resetStats: () => invoke<PrivacyEngineState>('privacy_reset_stats')
+  },
+  backup: {
+    export: (categories) => invoke<ExportBackupPayload>('backup_export', { options: categories ? { categories } : undefined }),
+    import: (rawJson, mode) => invoke<ImportBackupResult>('backup_import', { rawJson, mode })
+  },
   settings: {
     get: () => invoke<Settings>('settings_get'),
-    update: (data) => invoke<Settings>('settings_update', { data })
+    update: (data) => invoke<Settings>('settings_update', { data }),
+    reset: () => invoke<Settings>('settings_reset')
   }
 }
 

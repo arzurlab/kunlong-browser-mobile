@@ -211,7 +211,178 @@ pub struct SpaceNote {
 }
 
 // ---------------------------------------------------------------------------
-// Settings (subset mirrored from src/types/api.d.ts)
+// Tab Groups
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TabGroup {
+    pub id: String,
+    pub space_id: String,
+    pub parent_id: Option<String>,
+    pub name: String,
+    pub color: Option<String>,
+    pub collapsed: bool,
+    pub order: i64,
+    pub open_links_in_group: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTabGroupData {
+    pub space_id: String,
+    pub name: String,
+    pub parent_id: Option<String>,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTabGroupData {
+    pub name: Option<String>,
+    pub color: Option<Option<String>>,
+    pub collapsed: Option<bool>,
+    pub parent_id: Option<Option<String>>,
+    pub order: Option<i64>,
+    pub open_links_in_group: Option<bool>,
+}
+
+// ---------------------------------------------------------------------------
+// Privacy Shield
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacyShieldPrefs {
+    pub ad_blocker_enabled: bool,
+    pub tracker_protection: bool,
+    pub fingerprint_resistance: bool,
+    pub https_only_mode: bool,
+    pub dns_over_https: bool,
+    pub doh_provider: String,
+    pub webrtc_protection: bool,
+    pub global_privacy_control: bool,
+    pub strip_tracking_params: bool,
+    pub block_third_party_cookies: bool,
+    pub clear_cache_on_exit: bool,
+    pub block_pings: bool,
+    pub strict_referrer: bool,
+    pub spoof_language: bool,
+    pub block_cookie_banners: bool,
+    pub proxy_mode: String,
+    pub proxy_url: String,
+    pub whitelisted_origins: Vec<String>,
+}
+
+impl Default for PrivacyShieldPrefs {
+    fn default() -> Self {
+        Self {
+            ad_blocker_enabled: true,
+            tracker_protection: true,
+            fingerprint_resistance: false,
+            https_only_mode: true,
+            dns_over_https: true,
+            doh_provider: "cloudflare".to_string(),
+            webrtc_protection: true,
+            global_privacy_control: true,
+            strip_tracking_params: true,
+            block_third_party_cookies: true,
+            clear_cache_on_exit: false,
+            block_pings: true,
+            strict_referrer: true,
+            spoof_language: false,
+            block_cookie_banners: true,
+            proxy_mode: "off".to_string(),
+            proxy_url: String::new(),
+            whitelisted_origins: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatePrivacyShieldPrefs {
+    pub ad_blocker_enabled: Option<bool>,
+    pub tracker_protection: Option<bool>,
+    pub fingerprint_resistance: Option<bool>,
+    pub https_only_mode: Option<bool>,
+    pub dns_over_https: Option<bool>,
+    pub doh_provider: Option<String>,
+    pub webrtc_protection: Option<bool>,
+    pub global_privacy_control: Option<bool>,
+    pub strip_tracking_params: Option<bool>,
+    pub block_third_party_cookies: Option<bool>,
+    pub clear_cache_on_exit: Option<bool>,
+    pub block_pings: Option<bool>,
+    pub strict_referrer: Option<bool>,
+    pub spoof_language: Option<bool>,
+    pub block_cookie_banners: Option<bool>,
+    pub proxy_mode: Option<String>,
+    pub proxy_url: Option<String>,
+    pub whitelisted_origins: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacyStats {
+    pub ads_blocked_total: i64,
+    pub trackers_blocked_total: i64,
+    pub fingerprint_probes_blocked_total: i64,
+    pub https_upgrades_total: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacyEngineState {
+    pub prefs: PrivacyShieldPrefs,
+    pub master_status: String,
+    pub stats: PrivacyStats,
+}
+
+// ---------------------------------------------------------------------------
+// Backup
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportBackupOptions {
+    pub categories: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupCounts {
+    pub spaces: usize,
+    pub tabs: usize,
+    pub bookmarks: usize,
+    pub history: usize,
+    pub notes: usize,
+    pub has_settings: bool,
+    pub has_privacy: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportBackupPayload {
+    pub version: i64,
+    pub app_name: String,
+    pub exported_at: String,
+    pub categories: Vec<String>,
+    pub counts: BackupCounts,
+    pub json: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportBackupResult {
+    pub success: bool,
+    pub mode: String,
+    pub counts: BackupCounts,
+}
+
+// ---------------------------------------------------------------------------
+// Settings (mirrored from desktop src/types/api.d.ts)
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -225,13 +396,53 @@ pub struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blur_links: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub accent_color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub accent_preset: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub web_color_scheme: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub smooth_scrolling: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme_animations: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_page_scene_animations: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser_font: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub startup_behavior: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub startup_custom_urls: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_tab_page: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_zoom: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_archive_duration: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_saver_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sleep_timeout_minutes: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_tabs_on_top: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_mini_player: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub favorites_bar: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spellcheck: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub safe_browsing: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_update: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search_suggestions: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask_where_to_save: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub translate_to: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_icon: Option<String>,
     pub updated_at: String,
@@ -244,9 +455,29 @@ pub struct UpdateSettingsData {
     pub theme: Option<String>,
     pub sidebar_collapsed: Option<bool>,
     pub blur_links: Option<bool>,
+    pub accent_color: Option<String>,
     pub accent_preset: Option<String>,
     pub web_color_scheme: Option<String>,
+    pub smooth_scrolling: Option<bool>,
+    pub theme_animations: Option<bool>,
+    pub start_page_scene_animations: Option<bool>,
+    pub browser_font: Option<String>,
+    pub startup_behavior: Option<String>,
+    pub startup_custom_urls: Option<Vec<String>>,
+    pub new_tab_page: Option<String>,
+    pub default_zoom: Option<i64>,
+    pub auto_archive_duration: Option<String>,
+    pub memory_saver_enabled: Option<bool>,
+    pub sleep_timeout_minutes: Option<i64>,
+    pub new_tabs_on_top: Option<bool>,
+    pub auto_mini_player: Option<bool>,
+    pub favorites_bar: Option<String>,
+    pub spellcheck: Option<bool>,
     pub safe_browsing: Option<bool>,
+    pub auto_update: Option<bool>,
+    pub search_suggestions: Option<bool>,
+    pub ask_where_to_save: Option<bool>,
     pub language: Option<String>,
+    pub translate_to: Option<String>,
     pub app_icon: Option<String>,
 }

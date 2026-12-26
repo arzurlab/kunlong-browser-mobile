@@ -1,31 +1,48 @@
 import { useState } from 'react'
 import { History, Search, Trash2, X } from 'lucide-react'
+import type { HistoryClearRange } from '../api/tauriBridge'
 import { useMobileStore } from '../store/useMobileStore'
+
+const CLEAR_RANGES: Array<{ id: HistoryClearRange; label: string }> = [
+  { id: 'last-hour', label: 'Last hour' },
+  { id: 'today', label: 'Today' },
+  { id: 'last-7-days', label: '7 days' },
+  { id: 'all', label: 'All' }
+]
 
 export function HistorySheet() {
   const { history, navigate, refreshHistory, deleteHistoryItem, clearHistory, setActiveSheet } =
     useMobileStore()
   const [query, setQuery] = useState('')
+  const [showClear, setShowClear] = useState(false)
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col bg-slate-950/95 backdrop-blur-md">
-      <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+    <div
+      className="fixed inset-0 z-40 flex flex-col backdrop-blur-md"
+      style={{ backgroundColor: 'var(--kl-bg)', color: 'var(--kl-fg)' }}
+    >
+      <div
+        className="flex items-center justify-between border-b px-4 py-3"
+        style={{ borderColor: 'var(--kl-border)', backgroundColor: 'var(--kl-chrome)' }}
+      >
         <div className="flex items-center gap-2">
-          <History className="h-4 w-4 text-blue-400" />
-          <h2 className="text-base font-semibold text-slate-100">History</h2>
+          <History className="h-4 w-4" style={{ color: 'var(--kl-accent)' }} />
+          <h2 className="text-base font-semibold">History</h2>
         </div>
         <div className="flex items-center gap-1">
           {history.length > 0 && (
             <button
-              onClick={() => void clearHistory('all')}
-              className="rounded-lg px-2.5 py-1 text-xs font-medium text-rose-400 active:bg-slate-800"
+              type="button"
+              onClick={() => setShowClear((v) => !v)}
+              className="rounded-lg px-2.5 py-1 text-xs font-medium text-rose-400"
             >
               Clear
             </button>
           )}
           <button
+            type="button"
             onClick={() => setActiveSheet('none')}
-            className="rounded-full p-2 text-slate-400 active:bg-slate-800"
+            className="rounded-full p-2 opacity-70"
             aria-label="Close history"
           >
             <X className="h-5 w-5" />
@@ -33,9 +50,34 @@ export function HistorySheet() {
         </div>
       </div>
 
-      <div className="border-b border-slate-800 p-3">
-        <div className="flex items-center gap-2 rounded-xl bg-slate-900 px-3 py-2 ring-1 ring-slate-800">
-          <Search className="h-4 w-4 text-slate-500" />
+      {showClear && (
+        <div
+          className="flex flex-wrap items-center gap-1.5 border-b px-3 py-2"
+          style={{ borderColor: 'var(--kl-border)', backgroundColor: 'var(--kl-surface)' }}
+        >
+          <span className="mr-1 text-[11px] opacity-60">Clear range:</span>
+          {CLEAR_RANGES.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => {
+                void clearHistory(r.id)
+                setShowClear(false)
+              }}
+              className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-medium text-rose-300"
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="border-b p-3" style={{ borderColor: 'var(--kl-border)' }}>
+        <div
+          className="flex items-center gap-2 rounded-xl border px-3 py-2"
+          style={{ borderColor: 'var(--kl-border)', backgroundColor: 'var(--kl-surface)' }}
+        >
+          <Search className="h-4 w-4 opacity-50" />
           <input
             type="search"
             value={query}
@@ -45,14 +87,14 @@ export function HistorySheet() {
               void refreshHistory(next)
             }}
             placeholder="Search history..."
-            className="w-full bg-transparent text-sm text-slate-100 placeholder-slate-500 outline-none"
+            className="w-full bg-transparent text-sm outline-none placeholder:opacity-50"
           />
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-3">
         {history.length === 0 ? (
-          <div className="flex h-48 items-center justify-center text-sm text-slate-500">
+          <div className="flex h-48 items-center justify-center text-sm opacity-60">
             No history entries.
           </div>
         ) : (
@@ -60,18 +102,21 @@ export function HistorySheet() {
             {history.map((entry) => (
               <li
                 key={entry.id}
-                className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2.5"
+                className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5"
+                style={{ borderColor: 'var(--kl-border)', backgroundColor: 'var(--kl-surface)' }}
               >
                 <button
+                  type="button"
                   onClick={() => void navigate(entry.url)}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <p className="truncate text-sm font-medium text-slate-100">{entry.title}</p>
-                  <p className="truncate text-xs text-slate-400">{entry.url}</p>
+                  <p className="truncate text-sm font-medium">{entry.title}</p>
+                  <p className="truncate text-xs opacity-60">{entry.url}</p>
                 </button>
                 <button
+                  type="button"
                   onClick={() => void deleteHistoryItem(entry.id)}
-                  className="rounded-lg p-2 text-slate-400 active:bg-slate-800 active:text-rose-400"
+                  className="rounded-lg p-2 opacity-60 active:text-rose-400"
                   aria-label="Delete history entry"
                 >
                   <Trash2 className="h-4 w-4" />
