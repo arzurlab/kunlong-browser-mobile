@@ -225,7 +225,14 @@ fn browser_webview_reload() -> Result<bool, String> {
 
 #[cfg(desktop)]
 #[tauri::command]
-fn browser_webview_set_visible(app: tauri::AppHandle, visible: bool) -> Result<bool, String> {
+fn browser_webview_set_visible(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    visible: bool,
+) -> Result<bool, String> {
+    if let Ok(mut bv) = state.browser_view.lock() {
+        bv.last_visible = Some(visible);
+    }
     if let Some(webview) = app.get_webview(BROWSER_VIEW_LABEL) {
         if visible {
             webview.show().map_err(|e| e.to_string())?;
