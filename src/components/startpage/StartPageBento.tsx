@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   BookOpen,
   Check,
@@ -65,6 +65,7 @@ export function StartPageBento({
   const [notesMode, setNotesMode] = useState<'notes' | 'tasks'>('notes')
   const [draftNote, setDraftNote] = useState(notes)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const spaceIdRef = useRef(spaceId)
   const [tasks, setTasks] = useState<StartPageTask[]>(() => loadTasks(spaceId))
   const [newTaskText, setNewTaskText] = useState('')
 
@@ -74,7 +75,9 @@ export function StartPageBento({
   const [running, setRunning] = useState(false)
 
   useEffect(() => {
+    spaceIdRef.current = spaceId
     setDraftNote(notes)
+    setSaveState('idle')
   }, [notes, spaceId])
 
   useEffect(() => {
@@ -102,12 +105,14 @@ export function StartPageBento({
 
   useEffect(() => {
     if (saveState !== 'saving') return
+    const originSpaceId = spaceId
     const t = window.setTimeout(() => {
+      if (spaceIdRef.current !== originSpaceId) return
       onSaveNotes(draftNote)
       setSaveState('saved')
     }, 650)
     return () => window.clearTimeout(t)
-  }, [draftNote, saveState, onSaveNotes])
+  }, [draftNote, saveState, onSaveNotes, spaceId])
 
   const addTask = () => {
     const text = newTaskText.trim()
@@ -440,7 +445,7 @@ export function StartPageBento({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <div className="hidden xs:flex items-center gap-1">
+          <div className="flex items-center gap-1">
             {FOCUS_PRESETS.map((preset) => (
               <button
                 key={preset.label}
