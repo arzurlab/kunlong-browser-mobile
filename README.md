@@ -18,7 +18,7 @@ kunlong-browser-mobile/
 │   ├── src/lib.rs
 │   └── tauri.conf.json         # identifier: org.krongdevs.kunlong
 └── .github/workflows/
-    └── mobile-ios.yml          # Manual macOS GitHub Actions workflow for iOS builds
+    └── release.yml             # Android APK + iOS build & GitHub Release on v* tags
 ```
 
 ## Development
@@ -49,8 +49,12 @@ npx tauri android init
 npx tauri android dev
 ```
 
-### iOS (macOS / GitHub Actions)
-Trigger the **Mobile iOS Build (Tauri v2)** workflow manually via `workflow_dispatch` on GitHub Actions (`macos-latest`).
+### iOS & Releases (GitHub Actions)
+Trigger **Mobile Release (Android + iOS)** manually from the Actions tab, or push a version tag to automatically build and publish a GitHub Release:
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
 
 ## License
 
