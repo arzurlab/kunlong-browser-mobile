@@ -901,10 +901,33 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   toggleBookmarkForCurrent: async (isReadingList = false) => {
     const { tabs, activeTabId, activeSpaceId, bookmarks } = get()
     const current = tabs.find((t) => t.id === activeTabId)
-    if (!current || isStartPageUrl(current.url)) return
+    if (!current || isStartPageUrl(current.url)) {
+      get().showToast('Open a webpage to bookmark it')
+      return
+    }
 
-    const existing = bookmarks.find((b) => b.url === current.url)
-    if (isTauriRuntime()) {
+    const existing = bookmarks.find((b) => sameNormalizedUrl(b.url, current.url))
+    if (!isTauriRuntime()) {
+      if (existing) {
+        set({ bookmarks: bookmarks.filter((b) => b.id !== existing.id) })
+        get().showToast('Removed bookmark')
+      } else {
+        const created: BookmarkItem = {
+          id: nextLocalId('bm'),
+          url: current.url,
+          title: current.title || extractTitle(current.url),
+          spaceId: activeSpaceId ?? undefined,
+          isReadingList,
+          isRead: false,
+          createdAt: new Date().toISOString()
+        }
+        set({ bookmarks: [created, ...bookmarks] })
+        get().showToast(isReadingList ? 'Added to reading list' : 'Bookmarked')
+      }
+      return
+    }
+
+    try {
       if (existing) {
         await tauriApi.bookmarks.delete(existing.id)
         get().showToast('Removed bookmark')
@@ -918,6 +941,9 @@ export const useMobileStore = create<MobileState>((set, get) => ({
         get().showToast(isReadingList ? 'Added to reading list' : 'Bookmarked')
       }
       await get().refreshBookmarks()
+    } catch (err) {
+      console.warn('[bookmarks] toggleBookmarkForCurrent failed:', err)
+      get().showToast('Failed to update bookmark')
     }
   },
 
