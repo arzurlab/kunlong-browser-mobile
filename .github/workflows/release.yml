@@ -264,51 +264,27 @@ jobs:
           VERSION="$(node -p "require('./package.json').version")"
           mkdir -p artifacts/ios
 
-          npm run build
+          npx tauri ios build --ci --no-sign --target aarch64
 
-          if [ -f "src-tauri/gen/apple/Podfile" ]; then
-            (cd src-tauri/gen/apple && pod install)
+          IPA_FOUND="$(find src-tauri/gen/apple/build -maxdepth 6 -type f -name "*.ipa" | head -n 1 || true)"
+          if [ -n "$IPA_FOUND" ]; then
+            echo "Found built IPA: $IPA_FOUND"
+            cp "$IPA_FOUND" "artifacts/ios/Kunlong-v${VERSION}-ios-unsigned.ipa"
+          else
+            APP_PATH="$(find src-tauri/gen/apple/build -maxdepth 6 -type d -name "*.app" | head -n 1 || true)"
+            if [ -z "$APP_PATH" ]; then
+              echo "::error::No .ipa or .app bundle found under src-tauri/gen/apple/build"
+              find src-tauri/gen/apple/build -maxdepth 5 || true
+              exit 1
+            fi
+            echo "Packaging app bundle into unsigned IPA: $APP_PATH"
+            rm -rf /tmp/ipa-staging
+            mkdir -p /tmp/ipa-staging/Payload
+            cp -R "$APP_PATH" /tmp/ipa-staging/Payload/
+            IPA_OUT="$PWD/artifacts/ios/Kunlong-v${VERSION}-ios-unsigned.ipa"
+            (cd /tmp/ipa-staging && zip -qry "$IPA_OUT" Payload)
+            rm -rf /tmp/ipa-staging
           fi
-
-          XCODEPROJ="$(find src-tauri/gen/apple -maxdepth 2 -type d -name "*.xcodeproj" | head -n 1)"
-          if [ -z "$XCODEPROJ" ]; then
-            echo "::error::No .xcodeproj found under src-tauri/gen/apple"
-            exit 1
-          fi
-
-          INFO_JSON="$(xcodebuild -list -project "$XCODEPROJ" -json)"
-          echo "$INFO_JSON"
-          SCHEME="$(echo "$INFO_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); const s = d.project.schemes.find(x => x.includes('iOS')) || d.project.schemes[0]; console.log(s);")"
-          CONFIG="$(echo "$INFO_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); const c = d.project.configurations.find(x => x.toLowerCase() === 'release') || d.project.configurations[0]; console.log(c);")"
-          echo "Building project=$XCODEPROJ scheme=$SCHEME configuration=$CONFIG"
-
-          DERIVED="/tmp/ios-derived"
-          rm -rf "$DERIVED"
-          xcodebuild build \
-            -project "$XCODEPROJ" \
-            -scheme "$SCHEME" \
-            -configuration "$CONFIG" \
-            -destination "generic/platform=iOS" \
-            -derivedDataPath "$DERIVED" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM="" \
-            PROVISIONING_PROFILE_SPECIFIER=""
-
-          APP_PATH="$(find "$DERIVED/Build/Products" -maxdepth 3 -type d -name "*.app" | head -n 1)"
-          if [ -z "$APP_PATH" ]; then
-            echo "::error::No .app bundle found under $DERIVED/Build/Products"
-            exit 1
-          fi
-          echo "Found app bundle: $APP_PATH"
-
-          rm -rf /tmp/ipa-staging
-          mkdir -p /tmp/ipa-staging/Payload
-          cp -R "$APP_PATH" /tmp/ipa-staging/Payload/
-          IPA_OUT="$PWD/artifacts/ios/Kunlong-v${VERSION}-ios-unsigned.ipa"
-          (cd /tmp/ipa-staging && zip -qry "$IPA_OUT" Payload)
-          rm -rf /tmp/ipa-staging "$DERIVED"
           ls -lh artifacts/ios/
 
       - name: Upload iOS artifact
