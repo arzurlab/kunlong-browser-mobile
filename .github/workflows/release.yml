@@ -48,7 +48,7 @@ jobs:
         run: cargo test -p kunlong-core
 
   build-android:
-    name: Build Android APKs
+    name: Build Signed Android APKs
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -83,6 +83,14 @@ jobs:
           [ -d "$SDK_PATH/cmdline-tools/latest/bin" ] && echo "$SDK_PATH/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           [ -d "$SDK_PATH/platform-tools" ] && echo "$SDK_PATH/platform-tools" >> "$GITHUB_PATH"
 
+          BUILD_TOOLS="$(find "$SDK_PATH/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$BUILD_TOOLS" ] || [ ! -d "$BUILD_TOOLS" ]; then
+            echo "::error::Android build-tools not found under $SDK_PATH/build-tools"
+            exit 1
+          fi
+          echo "BUILD_TOOLS=$BUILD_TOOLS" >> "$GITHUB_ENV"
+          echo "$BUILD_TOOLS" >> "$GITHUB_PATH"
+
           SDKMANAGER="$SDK_PATH/cmdline-tools/latest/bin/sdkmanager"
           if [ -x "$SDKMANAGER" ]; then
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
@@ -99,6 +107,7 @@ jobs:
 
           echo "NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
           echo "Using ANDROID_HOME=$SDK_PATH"
+          echo "Using BUILD_TOOLS=$BUILD_TOOLS"
           echo "Using NDK_HOME=$NDK_PATH"
 
       - name: Cache Gradle
@@ -135,10 +144,74 @@ jobs:
       - name: Build split-ABI release APKs (arm64 + armv7)
         run: npx tauri android build --apk --split-per-abi --ci --target aarch64 armv7
 
-      - name: Collect APK artifacts
+      - name: Zipalign, sign, and verify APKs
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
         run: |
-          mkdir -p artifacts/android
-          find src-tauri/gen/android/app/build/outputs/apk -type f -name "*.apk" -exec cp {} artifacts/android/ \;
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          mkdir -p artifacts/android /tmp/signing
+
+          KEYSTORE_PATH="/tmp/signing/kunlong.keystore"
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "Using repository signing keystore from secrets"
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
+            KEY_ALIAS="$ANDROID_KEY_ALIAS"
+            KEY_PASS="$ANDROID_KEY_PASSWORD"
+          else
+            echo "::notice::ANDROID_KEYSTORE_BASE64 not set; signing with an installable release-test keystore."
+            KS_PASS="kunlong-release"
+            KEY_ALIAS="kunlong"
+            KEY_PASS="kunlong-release"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=Kunlong Browser, OU=Mobile, O=KrongDevs, L=NA, S=NA, C=US"
+          fi
+
+          sign_apk() {
+            local src="$1"
+            local out="$2"
+            local aligned="/tmp/signing/aligned-$(basename "$out")"
+            zipalign -f -p 4 "$src" "$aligned"
+            apksigner sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-pass "pass:$KS_PASS" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --key-pass "pass:$KEY_PASS" \
+              --out "$out" \
+              "$aligned"
+            apksigner verify "$out"
+            rm -f "$aligned"
+          }
+
+          FOUND=0
+          while IFS= read -r apk; do
+            FOUND=1
+            base="$(basename "$apk")"
+            if [[ "$base" == *arm64* ]]; then
+              out="artifacts/android/Kunlong-v${VERSION}-android-arm64.apk"
+            elif [[ "$base" == *arm* ]]; then
+              out="artifacts/android/Kunlong-v${VERSION}-android-armv7.apk"
+            else
+              out="artifacts/android/Kunlong-v${VERSION}-android-${base%.apk}.apk"
+            fi
+            echo "Signing $base -> $out"
+            sign_apk "$apk" "$out"
+          done < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name "*.apk" | sort)
+
+          rm -rf /tmp/signing
+          if [ "$FOUND" -eq 0 ]; then
+            echo "::error::No APKs found to sign"
+            exit 1
+          fi
           ls -lh artifacts/android/
 
       - name: Upload Android artifacts
@@ -149,7 +222,7 @@ jobs:
           if-no-files-found: error
 
   build-ios:
-    name: Build iOS
+    name: Build iOS (Unsigned Device IPA)
     needs: verify
     runs-on: macos-latest
     timeout-minutes: 35
@@ -163,16 +236,16 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Install Rust toolchain (iOS Simulator target)
+      - name: Install Rust toolchain (iOS arm64 device target)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios-sim
+          targets: aarch64-apple-ios
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: '. -> target'
-          shared-key: ios-sim
+          shared-key: ios-device
           cache-on-failure: true
 
       - name: Install frontend dependencies
@@ -184,19 +257,55 @@ jobs:
             npx tauri ios init --ci
           fi
 
-      - name: Build iOS Simulator app (unsigned)
+      - name: Build unsigned iOS device IPA (for AltStore / Sideloadly)
+        shell: bash
         run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
           mkdir -p artifacts/ios
-          npx tauri ios build --ci --debug --target aarch64-sim
-          find src-tauri/gen/apple/build -maxdepth 5 -type d -name "*.app" -exec ditto -c -k --sequesterRsrc --keepParent {} artifacts/ios/Kunlong-iOS-Simulator.app.zip \;
+
+          XCODEPROJ="$(find src-tauri/gen/apple -maxdepth 2 -type d -name "*.xcodeproj" | head -n 1)"
+          if [ -z "$XCODEPROJ" ]; then
+            echo "::error::No .xcodeproj found under src-tauri/gen/apple"
+            exit 1
+          fi
+          SCHEME="$(xcodebuild -list -project "$XCODEPROJ" -json | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); const s = d.project.schemes.find(x => x.includes('iOS')) || d.project.schemes[0]; console.log(s);")"
+          echo "Building Xcode project=$XCODEPROJ scheme=$SCHEME"
+
+          DERIVED="/tmp/ios-derived"
+          xcodebuild \
+            -project "$XCODEPROJ" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            -derivedDataPath "$DERIVED" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
+            build
+
+          APP_PATH="$(find "$DERIVED/Build/Products/Release-iphoneos" -maxdepth 2 -type d -name "*.app" | head -n 1)"
+          if [ -z "$APP_PATH" ]; then
+            echo "::error::No .app bundle found in $DERIVED/Build/Products/Release-iphoneos"
+            exit 1
+          fi
+
+          rm -rf /tmp/ipa-staging
+          mkdir -p /tmp/ipa-staging/Payload
+          cp -R "$APP_PATH" /tmp/ipa-staging/Payload/
+          IPA_OUT="$PWD/artifacts/ios/Kunlong-v${VERSION}-ios-unsigned.ipa"
+          (cd /tmp/ipa-staging && zip -qry "$IPA_OUT" Payload)
+          rm -rf /tmp/ipa-staging "$DERIVED"
           ls -lh artifacts/ios/
 
       - name: Upload iOS artifact
         uses: actions/upload-artifact@v7
         with:
           name: kunlong-mobile-ios
-          path: artifacts/ios/*
-          if-no-files-found: warn
+          path: artifacts/ios/*.ipa
+          if-no-files-found: error
 
   release:
     name: Publish GitHub Release
@@ -216,7 +325,6 @@ jobs:
         with:
           name: kunlong-mobile-ios
           path: release-assets
-        continue-on-error: true
 
       - name: List release assets
         run: ls -lh release-assets
