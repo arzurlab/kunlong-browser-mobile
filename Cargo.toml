@@ -25,6 +25,10 @@ kunlong-core = { path = "crates/kunlong-core" }
 # Line tables only: faster link times and smaller target/ on local dev.
 debug = 1
 
+[profile.dev.package."*"]
+# Optimize dependencies (including bundled SQLite) for smoother dev runtime.
+opt-level = 2
+
 [profile.release]
 # Optimize for mobile binary size and startup speed.
 opt-level = "s"

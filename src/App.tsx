@@ -68,6 +68,9 @@ export default function App() {
     typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window ? null : false
   )
   const viewportRef = useRef<HTMLElement | null>(null)
+  const addressInputRef = useRef<HTMLInputElement | null>(null)
+  const lastSyncedRef = useRef<string>('')
+  const rafSyncRef = useRef<number | null>(null)
   const t = (key: string) => translate(key, settings?.language)
 
   useEffect(() => {
@@ -131,19 +134,33 @@ export default function App() {
     const canShowWebUrl = Boolean(activeTab && /^https?:\/\//i.test(activeTab.url))
     const visible = Boolean(canShowWebUrl && activeSheet === 'none' && el)
     const rect = el?.getBoundingClientRect()
-    void tauriApi.browserWebview
-      .sync({
-        url: canShowWebUrl ? activeTab!.url : 'https://duckduckgo.com',
-        x: Math.round(rect?.left ?? 0),
-        y: Math.round(rect?.top ?? 0),
-        width: Math.max(0, Math.round(rect?.width ?? 0)),
-        height: Math.max(0, Math.round(rect?.height ?? 0)),
-        visible
-      })
-      .catch(() => {
-        // Ignore transient bounds/lifecycle errors during startup/teardown.
-      })
+    const payload = {
+      url: canShowWebUrl ? activeTab!.url : 'https://duckduckgo.com',
+      x: Math.round(rect?.left ?? 0),
+      y: Math.round(rect?.top ?? 0),
+      width: Math.max(0, Math.round(rect?.width ?? 0)),
+      height: Math.max(0, Math.round(rect?.height ?? 0)),
+      visible
+    }
+    const key = JSON.stringify(payload)
+    if (lastSyncedRef.current === key) return
+    lastSyncedRef.current = key
+
+    void tauriApi.browserWebview.sync(payload).catch((err) => {
+      lastSyncedRef.current = ''
+      if (import.meta.env.DEV) {
+        console.warn('[browserWebview] sync failed:', err)
+      }
+    })
   }, [useNativeWebview, initialized, activeTab?.url, activeSheet])
+
+  const scheduleSyncNativeViewport = useCallback(() => {
+    if (rafSyncRef.current !== null) return
+    rafSyncRef.current = window.requestAnimationFrame(() => {
+      rafSyncRef.current = null
+      syncNativeViewport()
+    })
+  }, [syncNativeViewport])
 
   useEffect(() => {
     syncNativeViewport()
@@ -153,14 +170,56 @@ export default function App() {
     if (!useNativeWebview || !initialized) return
     const el = viewportRef.current
     if (!el) return
-    const observer = new ResizeObserver(() => syncNativeViewport())
+    const observer = new ResizeObserver(() => scheduleSyncNativeViewport())
     observer.observe(el)
-    window.addEventListener('resize', syncNativeViewport)
+    window.addEventListener('resize', scheduleSyncNativeViewport)
     return () => {
       observer.disconnect()
-      window.removeEventListener('resize', syncNativeViewport)
+      window.removeEventListener('resize', scheduleSyncNativeViewport)
+      if (rafSyncRef.current !== null) {
+        window.cancelAnimationFrame(rafSyncRef.current)
+        rafSyncRef.current = null
+      }
     }
-  }, [useNativeWebview, initialized, syncNativeViewport])
+  }, [useNativeWebview, initialized, scheduleSyncNativeViewport])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey
+      if (e.key === 'Escape' && activeSheet !== 'none') {
+        e.preventDefault()
+        setActiveSheet('none')
+      } else if (mod && e.key.toLowerCase() === 'l') {
+        e.preventDefault()
+        setActiveSheet('none')
+        addressInputRef.current?.focus()
+        addressInputRef.current?.select()
+      } else if (e.key === 'F5' || (mod && e.key.toLowerCase() === 'r')) {
+        if (!isStartPage) {
+          e.preventDefault()
+          if (useNativeWebview) {
+            void tauriApi.browserWebview.reload()
+          } else {
+            setFrameKey((k) => k + 1)
+          }
+        }
+      } else if (mod && e.key.toLowerCase() === 't') {
+        e.preventDefault()
+        void createTab()
+      } else if (mod && e.key === ',') {
+        e.preventDefault()
+        setActiveSheet('settings')
+      } else if (e.altKey && e.key === 'ArrowLeft') {
+        e.preventDefault()
+        goBack()
+      } else if (e.altKey && e.key === 'ArrowRight') {
+        e.preventDefault()
+        goForward()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeSheet, setActiveSheet, isStartPage, useNativeWebview, createTab, goBack, goForward])
 
   const quickAnswer = useMemo(
     () => (addressFocused ? evaluateQuickAnswer(addressInput) : null),
@@ -298,6 +357,7 @@ export default function App() {
             />
           </button>
           <input
+            ref={addressInputRef}
             type="text"
             value={addressInput}
             onFocus={() => setAddressFocused(true)}

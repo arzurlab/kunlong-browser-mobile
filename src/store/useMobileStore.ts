@@ -186,6 +186,95 @@ const DEFAULT_SETTINGS: Settings = {
 }
 
 let toastTimer: number | undefined
+let initPromise: Promise<void> | null = null
+
+async function runInitialize(set: (partial: Partial<MobileState>) => void): Promise<void> {
+  if (!isTauriRuntime()) {
+    const now = new Date().toISOString()
+    const space: Space = {
+      id: 'preview-space',
+      userId: 'local-user',
+      name: 'Personal',
+      color: '#3b82f6',
+      icon: 'globe',
+      order: 0,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now
+    }
+    const tab: Tab = {
+      id: 'preview-tab',
+      spaceId: space.id,
+      url: START_PAGE_URL,
+      title: 'Start Page',
+      isPinned: false,
+      order: 0,
+      lastVisited: now,
+      createdAt: now
+    }
+    set({
+      initialized: true,
+      spaces: [space],
+      activeSpaceId: space.id,
+      tabs: [tab],
+      activeTabId: tab.id,
+      settings: DEFAULT_SETTINGS,
+      privacy: DEFAULT_PRIVACY,
+      navHistory: [tab.url],
+      navIndex: 0
+    })
+    return
+  }
+
+  const [coreVersion, spaces, bookmarks, bookmarkFolders, historyRes, settings, privacy] =
+    await Promise.all([
+      tauriApi.app.getCoreVersion(),
+      tauriApi.spaces.list(),
+      tauriApi.bookmarks.list(),
+      tauriApi.bookmarks.folders(),
+      tauriApi.history.getHistory({ limit: 150 }),
+      tauriApi.settings.get(),
+      tauriApi.privacy.getState()
+    ])
+
+  let activeSpace = spaces.find((s) => s.isActive) ?? spaces[0]
+  if (!activeSpace) {
+    activeSpace = await tauriApi.spaces.create({
+      name: 'Personal',
+      initialUrl: 'https://duckduckgo.com',
+      initialTitle: 'DuckDuckGo'
+    })
+  }
+
+  let tabs = await tauriApi.tabs.list(activeSpace.id)
+  if (tabs.length === 0) {
+    const initial = await tauriApi.tabs.create({
+      spaceId: activeSpace.id,
+      url: settings.newTabPage === 'start-page' ? START_PAGE_URL : 'https://duckduckgo.com',
+      title: settings.newTabPage === 'start-page' ? 'Start Page' : 'DuckDuckGo'
+    })
+    tabs = [initial]
+  }
+
+  const notes = await tauriApi.notes.get(activeSpace.id).catch(() => '')
+  const activeTab = tabs[0]
+  set({
+    initialized: true,
+    coreVersion,
+    spaces: spaces.length > 0 ? spaces : [activeSpace],
+    activeSpaceId: activeSpace.id,
+    tabs,
+    activeTabId: activeTab.id,
+    bookmarks,
+    bookmarkFolders,
+    history: historyRes.entries,
+    notes,
+    privacy,
+    settings,
+    navHistory: [activeTab.url],
+    navIndex: 0
+  })
+}
 
 export const useMobileStore = create<MobileState>((set, get) => ({
   initialized: false,
@@ -214,91 +303,16 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   },
 
   initialize: async () => {
-    if (!isTauriRuntime()) {
-      const now = new Date().toISOString()
-      const space: Space = {
-        id: 'preview-space',
-        userId: 'local-user',
-        name: 'Personal',
-        color: '#3b82f6',
-        icon: 'globe',
-        order: 0,
-        isActive: true,
-        createdAt: now,
-        updatedAt: now
+    if (get().initialized) return
+    if (initPromise) return initPromise
+    initPromise = (async () => {
+      try {
+        await runInitialize(set)
+      } finally {
+        initPromise = null
       }
-      const tab: Tab = {
-        id: 'preview-tab',
-        spaceId: space.id,
-        url: START_PAGE_URL,
-        title: 'Start Page',
-        isPinned: false,
-        order: 0,
-        lastVisited: now,
-        createdAt: now
-      }
-      set({
-        initialized: true,
-        spaces: [space],
-        activeSpaceId: space.id,
-        tabs: [tab],
-        activeTabId: tab.id,
-        settings: DEFAULT_SETTINGS,
-        privacy: DEFAULT_PRIVACY,
-        navHistory: [tab.url],
-        navIndex: 0
-      })
-      return
-    }
-
-    const [coreVersion, spaces, bookmarks, bookmarkFolders, historyRes, settings, privacy] =
-      await Promise.all([
-        tauriApi.app.getCoreVersion(),
-        tauriApi.spaces.list(),
-        tauriApi.bookmarks.list(),
-        tauriApi.bookmarks.folders(),
-        tauriApi.history.getHistory({ limit: 150 }),
-        tauriApi.settings.get(),
-        tauriApi.privacy.getState()
-      ])
-
-    let activeSpace = spaces.find((s) => s.isActive) ?? spaces[0]
-    if (!activeSpace) {
-      activeSpace = await tauriApi.spaces.create({
-        name: 'Personal',
-        initialUrl: 'https://duckduckgo.com',
-        initialTitle: 'DuckDuckGo'
-      })
-    }
-
-    let tabs = await tauriApi.tabs.list(activeSpace.id)
-    if (tabs.length === 0) {
-      const initial = await tauriApi.tabs.create({
-        spaceId: activeSpace.id,
-        url: settings.newTabPage === 'start-page' ? START_PAGE_URL : 'https://duckduckgo.com',
-        title: settings.newTabPage === 'start-page' ? 'Start Page' : 'DuckDuckGo'
-      })
-      tabs = [initial]
-    }
-
-    const notes = await tauriApi.notes.get(activeSpace.id).catch(() => '')
-    const activeTab = tabs[0]
-    set({
-      initialized: true,
-      coreVersion,
-      spaces: spaces.length > 0 ? spaces : [activeSpace],
-      activeSpaceId: activeSpace.id,
-      tabs,
-      activeTabId: activeTab.id,
-      bookmarks,
-      bookmarkFolders,
-      history: historyRes.entries,
-      notes,
-      privacy,
-      settings,
-      navHistory: [activeTab.url],
-      navIndex: 0
-    })
+    })()
+    return initPromise
   },
 
   setActiveSheet: (activeSheet) => set({ activeSheet }),

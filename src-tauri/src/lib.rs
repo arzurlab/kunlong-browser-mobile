@@ -10,10 +10,18 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
+#[cfg(desktop)]
+#[derive(Default)]
+pub struct BrowserViewState {
+    pub last_url: Option<String>,
+    pub last_bounds: Option<(f64, f64, f64, f64)>,
+    pub last_visible: Option<bool>,
+}
+
 pub struct AppState {
     pub db: Arc<Database>,
     #[cfg(desktop)]
-    pub last_browser_url: Mutex<Option<String>>,
+    pub browser_view: Mutex<BrowserViewState>,
 }
 
 #[cfg(desktop)]
@@ -68,49 +76,68 @@ async fn browser_webview_sync(
 
     if !visible || width <= 0.0 || height <= 0.0 {
         if let Some(webview) = app.get_webview(BROWSER_VIEW_LABEL) {
-            webview.hide().map_err(|e| e.to_string())?;
+            let should_hide = state
+                .browser_view
+                .lock()
+                .map(|mut bv| {
+                    let changed = bv.last_visible != Some(false);
+                    bv.last_visible = Some(false);
+                    changed
+                })
+                .unwrap_or(true);
+            if should_hide {
+                webview.hide().map_err(|e| e.to_string())?;
+            }
         }
         return Ok(true);
     }
 
     let parsed_url = parse_allowed_http_url(&url)?;
     let normalized = parsed_url.as_str().to_string();
+    let next_bounds = (x, y, width, height);
 
     if let Some(webview) = app.get_webview(BROWSER_VIEW_LABEL) {
-        webview
-            .set_bounds(Rect {
-                position: LogicalPosition::new(x, y).into(),
-                size: LogicalSize::new(width, height).into(),
-            })
-            .map_err(|e| e.to_string())?;
-
-        let should_navigate = {
-            let mut last = state
-                .last_browser_url
+        let (should_bounds, should_navigate, should_show) = {
+            let mut bv = state
+                .browser_view
                 .lock()
-                .map_err(|_| "browser url state lock poisoned".to_string())?;
-            if last.as_deref() != Some(normalized.as_str()) {
-                *last = Some(normalized.clone());
-                true
-            } else {
-                false
-            }
+                .map_err(|_| "browser view state lock poisoned".to_string())?;
+            let sb = bv.last_bounds != Some(next_bounds);
+            let sn = bv.last_url.as_deref() != Some(normalized.as_str());
+            let ss = bv.last_visible != Some(true);
+            bv.last_bounds = Some(next_bounds);
+            bv.last_url = Some(normalized.clone());
+            bv.last_visible = Some(true);
+            (sb, sn, ss)
         };
+
+        if should_bounds {
+            webview
+                .set_bounds(Rect {
+                    position: LogicalPosition::new(x, y).into(),
+                    size: LogicalSize::new(width, height).into(),
+                })
+                .map_err(|e| e.to_string())?;
+        }
 
         if should_navigate {
             webview.navigate(parsed_url).map_err(|e| e.to_string())?;
         }
 
-        webview.show().map_err(|e| e.to_string())?;
+        if should_show {
+            webview.show().map_err(|e| e.to_string())?;
+        }
         return Ok(true);
     }
 
     {
-        let mut last = state
-            .last_browser_url
+        let mut bv = state
+            .browser_view
             .lock()
-            .map_err(|_| "browser url state lock poisoned".to_string())?;
-        *last = Some(normalized);
+            .map_err(|_| "browser view state lock poisoned".to_string())?;
+        bv.last_url = Some(normalized);
+        bv.last_bounds = Some(next_bounds);
+        bv.last_visible = Some(true);
     }
 
     let builder = WebviewBuilder::new(BROWSER_VIEW_LABEL, WebviewUrl::External(parsed_url))
@@ -118,8 +145,8 @@ async fn browser_webview_sync(
             let next_url = payload.url().as_str().to_string();
             let app_handle = webview.app_handle();
             if let Some(app_state) = app_handle.try_state::<AppState>() {
-                if let Ok(mut last) = app_state.last_browser_url.lock() {
-                    *last = Some(next_url.clone());
+                if let Ok(mut bv) = app_state.browser_view.lock() {
+                    bv.last_url = Some(next_url.clone());
                 }
             }
             let finished = matches!(payload.event(), PageLoadEvent::Finished);
@@ -521,10 +548,13 @@ pub fn run() {
                 });
             }
 
+            #[cfg(debug_assertions)]
+            eprintln!("[kunlong-dev] SQLite ready at {}", db_path.display());
+
             app.manage(AppState {
                 db: Arc::new(db),
                 #[cfg(desktop)]
-                last_browser_url: Mutex::new(None),
+                browser_view: Mutex::new(BrowserViewState::default()),
             });
             Ok(())
         })

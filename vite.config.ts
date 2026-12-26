@@ -13,6 +13,18 @@ export default defineConfig({
     reportCompressedSize: false,
     chunkSizeWarningLimit: 600
   },
+  optimizeDeps: {
+    include: [
+      'react',
+      'react-dom',
+      'react-dom/client',
+      'zustand',
+      'lucide-react',
+      '@tauri-apps/api/core',
+      '@tauri-apps/api/event',
+      '@tauri-apps/plugin-opener'
+    ]
+  },
   server: {
     port: 1420,
     strictPort: true,
@@ -24,8 +36,18 @@ export default defineConfig({
           port: 1421
         }
       : undefined,
+    warmup: {
+      clientFiles: ['./src/main.tsx', './src/App.tsx', './src/store/useMobileStore.ts']
+    },
     watch: {
-      ignored: ['**/src-tauri/**', '**/target/**', '**/crates/**']
+      ignored: [
+        '**/src-tauri/**',
+        '**/src-tauri/gen/**',
+        '**/target/**',
+        '**/crates/**',
+        '**/dist/**',
+        '**/.git/**'
+      ]
     }
   }
 })
