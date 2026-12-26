@@ -1,11 +1,13 @@
 pub mod backup;
 pub mod bookmarks;
+pub mod downloads;
 pub mod groups;
 pub mod history;
 pub mod notes;
 pub mod privacy;
 pub mod settings;
 pub mod spaces;
+pub mod splits;
 pub mod tabs;
 
 use chrono::Utc;
@@ -178,8 +180,39 @@ impl Database {
                 language                    TEXT,
                 translate_to                TEXT,
                 app_icon                    TEXT,
+                shortcuts                   TEXT,
+                spellcheck_languages        TEXT,
+                download_path               TEXT,
+                open_folder_on_download     INTEGER,
+                tab_layout                  TEXT,
+                ai_model                    TEXT,
                 updated_at                  TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS saved_splits (
+                id              TEXT PRIMARY KEY,
+                name            TEXT NOT NULL,
+                primary_url     TEXT NOT NULL,
+                primary_title   TEXT NOT NULL,
+                secondary_url   TEXT NOT NULL,
+                secondary_title TEXT NOT NULL,
+                ratio           REAL NOT NULL DEFAULT 0.5,
+                created_at      TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS downloads (
+                id             TEXT PRIMARY KEY,
+                filename       TEXT NOT NULL,
+                save_path      TEXT NOT NULL,
+                total_bytes    INTEGER NOT NULL DEFAULT 0,
+                received_bytes INTEGER NOT NULL DEFAULT 0,
+                state          TEXT NOT NULL,
+                start_time     TEXT NOT NULL,
+                end_time       TEXT,
+                url            TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_downloads_start_time ON downloads(start_time DESC);
 
             CREATE TABLE IF NOT EXISTS tab_groups (
                 id                  TEXT PRIMARY KEY,
@@ -232,6 +265,12 @@ impl Database {
             ("ask_where_to_save", "INTEGER"),
             ("translate_to", "TEXT"),
             ("app_icon", "TEXT"),
+            ("shortcuts", "TEXT"),
+            ("spellcheck_languages", "TEXT"),
+            ("download_path", "TEXT"),
+            ("open_folder_on_download", "INTEGER"),
+            ("tab_layout", "TEXT"),
+            ("ai_model", "TEXT"),
         ];
         for (col, sql_type) in migrations {
             if !existing_cols.iter().any(|c| c == col) {

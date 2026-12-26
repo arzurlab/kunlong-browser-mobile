@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import { History, Search, Trash2, X } from 'lucide-react'
-import type { HistoryClearRange } from '../api/tauriBridge'
+import { useMemo, useState } from 'react'
+import { ExternalLink, History, Search, Trash2, X } from 'lucide-react'
+import type { HistoryClearRange, HistoryEntry } from '../api/tauriBridge'
 import { useMobileStore } from '../store/useMobileStore'
 
 const CLEAR_RANGES: Array<{ id: HistoryClearRange; label: string }> = [
@@ -10,11 +10,58 @@ const CLEAR_RANGES: Array<{ id: HistoryClearRange; label: string }> = [
   { id: 'all', label: 'All' }
 ]
 
+function formatRelativeTime(iso: string): string {
+  const ts = new Date(iso).getTime()
+  if (Number.isNaN(ts)) return ''
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000))
+  if (diffSec < 60) return 'just now'
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin}m ago`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h ago`
+  const diffDay = Math.floor(diffHr / 24)
+  if (diffDay < 7) return `${diffDay}d ago`
+  return new Date(ts).toLocaleDateString()
+}
+
+function getDateGroup(iso: string): 'Today' | 'Yesterday' | 'Earlier' {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return 'Earlier'
+  const now = new Date()
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const yesterdayStart = todayStart - 86_400_000
+  const ts = d.getTime()
+  if (ts >= todayStart) return 'Today'
+  if (ts >= yesterdayStart) return 'Yesterday'
+  return 'Earlier'
+}
+
 export function HistorySheet() {
-  const { history, navigate, refreshHistory, deleteHistoryItem, clearHistory, setActiveSheet } =
-    useMobileStore()
+  const {
+    history,
+    navigate,
+    createTab,
+    refreshHistory,
+    deleteHistoryItem,
+    clearHistory,
+    setActiveSheet
+  } = useMobileStore()
   const [query, setQuery] = useState('')
   const [showClear, setShowClear] = useState(false)
+
+  const grouped = useMemo(() => {
+    const groups: Record<'Today' | 'Yesterday' | 'Earlier', HistoryEntry[]> = {
+      Today: [],
+      Yesterday: [],
+      Earlier: []
+    }
+    for (const entry of history) {
+      groups[getDateGroup(entry.visitedAt)].push(entry)
+    }
+    return (['Today', 'Yesterday', 'Earlier'] as const)
+      .map((label) => ({ label, items: groups[label] }))
+      .filter((g) => g.items.length > 0)
+  }, [history])
 
   return (
     <div
@@ -92,38 +139,66 @@ export function HistorySheet() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3">
+      <div className="flex-1 space-y-4 overflow-y-auto p-3">
         {history.length === 0 ? (
           <div className="flex h-48 items-center justify-center text-sm opacity-60">
             No history entries.
           </div>
         ) : (
-          <ul className="space-y-2">
-            {history.map((entry) => (
-              <li
-                key={entry.id}
-                className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5"
-                style={{ borderColor: 'var(--kl-border)', backgroundColor: 'var(--kl-surface)' }}
-              >
-                <button
-                  type="button"
-                  onClick={() => void navigate(entry.url)}
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <p className="truncate text-sm font-medium">{entry.title}</p>
-                  <p className="truncate text-xs opacity-60">{entry.url}</p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void deleteHistoryItem(entry.id)}
-                  className="rounded-lg p-2 opacity-60 active:text-rose-400"
-                  aria-label="Delete history entry"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </li>
-            ))}
-          </ul>
+          grouped.map((section) => (
+            <section key={section.label} className="space-y-2">
+              <h3 className="px-1 text-[11px] font-semibold uppercase tracking-wider opacity-50">
+                {section.label}
+              </h3>
+              <ul className="space-y-2">
+                {section.items.map((entry) => (
+                  <li
+                    key={entry.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5"
+                    style={{
+                      borderColor: 'var(--kl-border)',
+                      backgroundColor: 'var(--kl-surface)'
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void navigate(entry.url)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-sm font-medium">{entry.title}</p>
+                        {entry.visitCount > 1 && (
+                          <span className="shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold opacity-70">
+                            {entry.visitCount}×
+                          </span>
+                        )}
+                      </div>
+                      <p className="truncate text-xs opacity-60">
+                        {formatRelativeTime(entry.visitedAt)} · {entry.url}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void createTab(entry.url, entry.title)}
+                      className="rounded-lg p-2 opacity-60"
+                      aria-label="Open in new tab"
+                      title="Open in new tab"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void deleteHistoryItem(entry.id)}
+                      className="rounded-lg p-2 opacity-60 active:text-rose-400"
+                      aria-label="Delete history entry"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))
         )}
       </div>
     </div>

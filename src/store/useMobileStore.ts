@@ -12,10 +12,17 @@ import {
   type Settings,
   type Space,
   type Tab,
+  type TabGroup,
   type UpdateSettingsData,
-  type UpdateSpaceData
+  type UpdateSpaceData,
+  type UpdateTabGroupData
 } from '../api/tauriBridge'
-import { resolveNavigationInput, START_PAGE_URL } from '../lib/searchEngines'
+import {
+  isStartPageUrl,
+  PRIVATE_START_URL,
+  resolveNavigationInput,
+  START_PAGE_URL
+} from '../lib/searchEngines'
 import { cleanTrackingUrl } from '../lib/urlCleaner'
 
 export type ActiveSheet =
@@ -26,6 +33,8 @@ export type ActiveSheet =
   | 'notes'
   | 'privacy'
   | 'settings'
+  | 'shortcuts'
+  | 'pomodoro'
   | 'menu'
 
 interface MobileState {
@@ -34,6 +43,7 @@ interface MobileState {
   spaces: Space[]
   activeSpaceId: string | null
   tabs: Tab[]
+  groups: TabGroup[]
   activeTabId: string | null
   bookmarks: BookmarkItem[]
   bookmarkFolders: string[]
@@ -67,10 +77,19 @@ interface MobileState {
   selectTab: (id: string) => void
   closeTab: (id: string) => Promise<void>
   closeOtherTabs: (keepId: string) => Promise<void>
+  tidyDuplicateTabs: () => Promise<number>
+
+  // Tab Groups
+  refreshGroups: (spaceId?: string) => Promise<void>
+  createGroup: (data: { name: string; color?: string | null; parentId?: string | null }) => Promise<void>
+  updateGroup: (id: string, data: UpdateTabGroupData) => Promise<void>
+  removeGroup: (id: string) => Promise<void>
+  assignTabToGroup: (tabId: string, groupId: string | null) => Promise<void>
 
   // Bookmarks & Reading List
   toggleBookmarkForCurrent: (isReadingList?: boolean) => Promise<void>
   addBookmark: (data: { url: string; title: string; folder?: string; isReadingList?: boolean }) => Promise<void>
+  updateBookmark: (id: string, data: { title?: string; url?: string; folder?: string }) => Promise<void>
   toggleBookmarkRead: (id: string) => Promise<void>
   createBookmarkFolder: (folder: string) => Promise<void>
   deleteBookmarkFolder: (folder: string) => Promise<void>
@@ -80,6 +99,7 @@ interface MobileState {
   // History
   refreshHistory: (query?: string) => Promise<void>
   deleteHistoryItem: (id: string) => Promise<void>
+  deleteHistoryByUrl: (url: string) => Promise<void>
   clearHistory: (range?: HistoryClearRange) => Promise<void>
 
   // Notes
@@ -103,6 +123,7 @@ interface MobileState {
 }
 
 function extractTitle(url: string): string {
+  if (url === PRIVATE_START_URL) return 'Private Tab'
   if (url === START_PAGE_URL) return 'Start Page'
   try {
     return new URL(url).hostname.replace(/^www\./, '')
@@ -257,7 +278,10 @@ async function runInitialize(set: (partial: Partial<MobileState>) => void): Prom
     })
   }
 
-  let tabs = await tauriApi.tabs.list(activeSpace.id)
+  let [tabs, groups] = await Promise.all([
+    tauriApi.tabs.list(activeSpace.id),
+    tauriApi.groups.list(activeSpace.id).catch(() => [] as TabGroup[])
+  ])
   if (tabs.length === 0) {
     const initial = await tauriApi.tabs.create({
       spaceId: activeSpace.id,
@@ -275,6 +299,7 @@ async function runInitialize(set: (partial: Partial<MobileState>) => void): Prom
     spaces: spaces.length > 0 ? spaces : [activeSpace],
     activeSpaceId: activeSpace.id,
     tabs,
+    groups,
     activeTabId: activeTab.id,
     bookmarks,
     bookmarkFolders,
@@ -293,6 +318,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   spaces: [],
   activeSpaceId: null,
   tabs: [],
+  groups: [],
   activeTabId: null,
   bookmarks: [],
   bookmarkFolders: [],
@@ -352,7 +378,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     }
 
     // Never record private tabs or internal start page to history.
-    if (isTauriRuntime() && !activeTab?.isPrivate && url !== START_PAGE_URL) {
+    if (isTauriRuntime() && !activeTab?.isPrivate && !isStartPageUrl(url)) {
       await tauriApi.history.recordVisit({
         url,
         title,
@@ -367,7 +393,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     if (!url || !/^https?:\/\//i.test(url)) return
     const { activeTabId, activeSpaceId, tabs, navHistory, navIndex } = get()
     const currentTab = tabs.find((t) => t.id === activeTabId)
-    if (!currentTab || currentTab.url === START_PAGE_URL) return
+    if (!currentTab || isStartPageUrl(currentTab.url)) return
     if (sameNormalizedUrl(currentTab.url, url)) return
 
     if (
@@ -452,8 +478,9 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   selectSpace: async (id) => {
     if (isTauriRuntime()) {
       await tauriApi.spaces.setActive(id)
-      const [tabs, notes] = await Promise.all([
+      const [tabs, groups, notes] = await Promise.all([
         tauriApi.tabs.list(id),
+        tauriApi.groups.list(id).catch(() => [] as TabGroup[]),
         tauriApi.notes.get(id).catch(() => '')
       ])
       let nextTabs = tabs
@@ -469,6 +496,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
         spaces: get().spaces.map((s) => ({ ...s, isActive: s.id === id })),
         activeSpaceId: id,
         tabs: nextTabs,
+        groups,
         activeTabId: nextTabs[0].id,
         notes,
         navHistory: [nextTabs[0].url],
@@ -545,8 +573,21 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     const { activeSpaceId, tabs, settings } = get()
     if (!activeSpaceId) return
     const targetUrl =
-      url ?? (settings?.newTabPage === 'command-bar' ? 'https://duckduckgo.com' : START_PAGE_URL)
-    const targetTitle = title ?? (targetUrl === START_PAGE_URL ? 'Start Page' : isPrivate ? 'Private Tab' : 'New Tab')
+      url ??
+      (isPrivate
+        ? PRIVATE_START_URL
+        : settings?.newTabPage === 'command-bar'
+          ? 'https://duckduckgo.com'
+          : START_PAGE_URL)
+    const targetTitle =
+      title ??
+      (targetUrl === PRIVATE_START_URL
+        ? 'Private Tab'
+        : targetUrl === START_PAGE_URL
+          ? 'Start Page'
+          : isPrivate
+            ? 'Private Tab'
+            : 'New Tab')
 
     const created: Tab = isTauriRuntime()
       ? await tauriApi.tabs.create({
@@ -643,6 +684,113 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     })
   },
 
+  tidyDuplicateTabs: async () => {
+    const { tabs, activeTabId } = get()
+    const seen = new Set<string>()
+    const toClose: Tab[] = []
+    // Prioritize keeping active tab and pinned tabs first.
+    const ordered = [...tabs].sort((a, b) => {
+      if (a.id === activeTabId) return -1
+      if (b.id === activeTabId) return 1
+      return Number(b.isPinned) - Number(a.isPinned)
+    })
+    for (const tab of ordered) {
+      if (isStartPageUrl(tab.url)) continue
+      let key = tab.url
+      try {
+        key = new URL(tab.url).href
+      } catch {
+        key = tab.url
+      }
+      if (seen.has(key) && !tab.isPinned && tab.id !== activeTabId) {
+        toClose.push(tab)
+      } else {
+        seen.add(key)
+      }
+    }
+    if (toClose.length === 0) {
+      get().showToast('No duplicate tabs found')
+      return 0
+    }
+    const closeIds = new Set(toClose.map((t) => t.id))
+    if (isTauriRuntime()) {
+      await Promise.all(toClose.map((t) => tauriApi.tabs.remove(t.id)))
+    }
+    set({ tabs: tabs.filter((t) => !closeIds.has(t.id)) })
+    get().showToast(`Closed ${toClose.length} duplicate tab${toClose.length === 1 ? '' : 's'}`)
+    return toClose.length
+  },
+
+  // -------------------------------------------------------------------------
+  // Tab Groups
+  // -------------------------------------------------------------------------
+
+  refreshGroups: async (spaceId) => {
+    const id = spaceId ?? get().activeSpaceId
+    if (!id || !isTauriRuntime()) return
+    const groups = await tauriApi.groups.list(id).catch(() => [] as TabGroup[])
+    set({ groups })
+  },
+
+  createGroup: async (data) => {
+    const spaceId = get().activeSpaceId
+    const name = data.name.trim()
+    if (!spaceId || !name) return
+    if (!isTauriRuntime()) {
+      const group: TabGroup = {
+        id: `group-${Date.now()}`,
+        spaceId,
+        parentId: data.parentId ?? null,
+        name,
+        color: data.color ?? '#6366f1',
+        collapsed: false,
+        order: get().groups.length,
+        openLinksInGroup: false,
+        createdAt: new Date().toISOString()
+      }
+      set({ groups: [...get().groups, group] })
+      get().showToast(`Created group "${name}"`)
+      return
+    }
+    const created = await tauriApi.groups.create({
+      spaceId,
+      name,
+      color: data.color ?? '#6366f1',
+      parentId: data.parentId ?? null
+    })
+    set({ groups: [...get().groups, created] })
+    get().showToast(`Created group "${created.name}"`)
+  },
+
+  updateGroup: async (id, data) => {
+    if (!isTauriRuntime()) {
+      set({ groups: get().groups.map((g) => (g.id === id ? { ...g, ...data } : g)) })
+      return
+    }
+    const updated = await tauriApi.groups.update(id, data)
+    set({ groups: get().groups.map((g) => (g.id === id ? updated : g)) })
+  },
+
+  removeGroup: async (id) => {
+    if (isTauriRuntime()) {
+      await tauriApi.groups.remove(id)
+    }
+    set({
+      groups: get().groups.filter((g) => g.id !== id),
+      tabs: get().tabs.map((t) => (t.groupId === id ? { ...t, groupId: null } : t))
+    })
+    get().showToast('Group removed')
+  },
+
+  assignTabToGroup: async (tabId, groupId) => {
+    if (!isTauriRuntime()) {
+      set({ tabs: get().tabs.map((t) => (t.id === tabId ? { ...t, groupId } : t)) })
+      return
+    }
+    const updated = await tauriApi.tabs.update(tabId, { groupId })
+    set({ tabs: get().tabs.map((t) => (t.id === tabId ? updated : t)) })
+  },
+
   // -------------------------------------------------------------------------
   // Bookmarks & Reading List
   // -------------------------------------------------------------------------
@@ -650,7 +798,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   toggleBookmarkForCurrent: async (isReadingList = false) => {
     const { tabs, activeTabId, activeSpaceId, bookmarks } = get()
     const current = tabs.find((t) => t.id === activeTabId)
-    if (!current || current.url === START_PAGE_URL) return
+    if (!current || isStartPageUrl(current.url)) return
 
     const existing = bookmarks.find((b) => b.url === current.url)
     if (isTauriRuntime()) {
@@ -677,6 +825,19 @@ export const useMobileStore = create<MobileState>((set, get) => ({
       spaceId: get().activeSpaceId ?? undefined
     })
     await get().refreshBookmarks()
+  },
+
+  updateBookmark: async (id, data) => {
+    if (!isTauriRuntime()) {
+      set({
+        bookmarks: get().bookmarks.map((b) => (b.id === id ? { ...b, ...data } : b))
+      })
+      get().showToast('Bookmark updated')
+      return
+    }
+    await tauriApi.bookmarks.update(id, data)
+    await get().refreshBookmarks()
+    get().showToast('Bookmark updated')
   },
 
   toggleBookmarkRead: async (id) => {
@@ -736,6 +897,16 @@ export const useMobileStore = create<MobileState>((set, get) => ({
       await get().refreshHistory()
     } else {
       set({ history: get().history.filter((h) => h.id !== id) })
+    }
+  },
+
+  deleteHistoryByUrl: async (url) => {
+    if (isTauriRuntime()) {
+      await tauriApi.history.deleteByUrl(url)
+      await get().refreshHistory()
+      get().showToast('Removed URL from history')
+    } else {
+      set({ history: get().history.filter((h) => h.url !== url) })
     }
   },
 

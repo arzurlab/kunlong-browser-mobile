@@ -179,6 +179,12 @@ export interface Settings {
   language?: string
   translateTo?: string
   appIcon?: string
+  shortcuts?: Record<string, string[]>
+  spellcheckLanguages?: string[]
+  downloadPath?: string
+  openFolderOnDownload?: boolean
+  tabLayout?: string
+  aiModel?: string
   updatedAt: string
 }
 

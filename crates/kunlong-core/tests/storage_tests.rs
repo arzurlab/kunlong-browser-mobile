@@ -1,9 +1,10 @@
 use kunlong_core::{
-    AddBookmarkData, CreateSpaceData, CreateTabData, CreateTabGroupData, Database,
-    ExportBackupOptions, HistoryClearRange, HistoryFilterOptions, RecordVisitData,
-    UpdateBookmarkData, UpdatePrivacyShieldPrefs, UpdateSettingsData, UpdateSpaceData,
-    UpdateTabData, UpdateTabGroupData,
+    AddBookmarkData, AddDownloadData, CreateSpaceData, CreateTabData, CreateTabGroupData, Database,
+    ExportBackupOptions, HistoryClearRange, HistoryFilterOptions, RecordVisitData, SaveSplitData,
+    SavedSplitPane, UpdateBookmarkData, UpdatePrivacyShieldPrefs, UpdateSettingsData,
+    UpdateSpaceData, UpdateTabData, UpdateTabGroupData,
 };
+use std::collections::HashMap;
 
 #[test]
 fn bookmarks_crud_and_folders() {
@@ -337,4 +338,189 @@ fn privacy_groups_extended_settings_and_backup() {
         db2.get_privacy_state().unwrap().prefs.proxy_mode,
         "custom"
     );
+}
+
+#[test]
+fn desktop_parity_settings_fields_and_reset() {
+    let db = Database::open_in_memory().unwrap();
+
+    let defaults = db.get_settings().unwrap();
+    assert_eq!(defaults.shortcuts, Some(HashMap::new()));
+    assert_eq!(defaults.spellcheck_languages, Some(Vec::new()));
+    assert_eq!(defaults.download_path, None);
+    assert_eq!(defaults.open_folder_on_download, Some(false));
+    assert_eq!(defaults.tab_layout.as_deref(), Some("sidebar"));
+    assert_eq!(defaults.ai_model, None);
+
+    let mut shortcuts = HashMap::new();
+    shortcuts.insert("new-tab".to_string(), vec!["Ctrl+T".to_string()]);
+    let updated = db
+        .update_settings(UpdateSettingsData {
+            shortcuts: Some(shortcuts.clone()),
+            spellcheck_languages: Some(vec!["en-US".into(), "fr-FR".into()]),
+            download_path: Some("/tmp/downloads".into()),
+            open_folder_on_download: Some(true),
+            tab_layout: Some("topbar".into()),
+            ai_model: Some("llama3.2".into()),
+            ..Default::default()
+        })
+        .unwrap();
+
+    assert_eq!(updated.shortcuts, Some(shortcuts.clone()));
+    assert_eq!(
+        updated.spellcheck_languages,
+        Some(vec!["en-US".into(), "fr-FR".into()])
+    );
+    assert_eq!(updated.download_path.as_deref(), Some("/tmp/downloads"));
+    assert_eq!(updated.open_folder_on_download, Some(true));
+    assert_eq!(updated.tab_layout.as_deref(), Some("topbar"));
+    assert_eq!(updated.ai_model.as_deref(), Some("llama3.2"));
+
+    // Confirm persistence via fresh read
+    let reread = db.get_settings().unwrap();
+    assert_eq!(reread.shortcuts, Some(shortcuts));
+    assert_eq!(reread.tab_layout.as_deref(), Some("topbar"));
+
+    let reset = db.reset_settings().unwrap();
+    assert_eq!(reset.shortcuts, Some(HashMap::new()));
+    assert_eq!(reset.spellcheck_languages, Some(Vec::new()));
+    assert_eq!(reset.download_path, None);
+    assert_eq!(reset.open_folder_on_download, Some(false));
+    assert_eq!(reset.tab_layout.as_deref(), Some("sidebar"));
+    assert_eq!(reset.ai_model, None);
+}
+
+#[test]
+fn settings_migration_from_legacy_schema() {
+    let tmp_dir = std::env::temp_dir().join(format!("kunlong-mig-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let db_path = tmp_dir.join("legacy.db");
+
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE settings (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                default_search_engine TEXT NOT NULL,
+                theme TEXT NOT NULL,
+                sidebar_collapsed INTEGER NOT NULL DEFAULT 0,
+                blur_links INTEGER,
+                accent_preset TEXT,
+                web_color_scheme TEXT,
+                safe_browsing INTEGER,
+                language TEXT,
+                updated_at TEXT NOT NULL
+            );
+            INSERT INTO settings (id, user_id, default_search_engine, theme, sidebar_collapsed, updated_at)
+            VALUES ('default-settings', 'local-user', 'google', 'light', 1, '2026-01-01T00:00:00Z');",
+        )
+        .unwrap();
+    }
+
+    let db = Database::open(&db_path).unwrap();
+    let loaded = db.get_settings().unwrap();
+    assert_eq!(loaded.default_search_engine, "google");
+    assert_eq!(loaded.theme, "light");
+    assert!(loaded.sidebar_collapsed);
+    assert_eq!(loaded.shortcuts, None);
+    assert_eq!(loaded.tab_layout, None);
+
+    let updated = db
+        .update_settings(UpdateSettingsData {
+            tab_layout: Some("topbar".into()),
+            open_folder_on_download: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(updated.tab_layout.as_deref(), Some("topbar"));
+    assert_eq!(updated.open_folder_on_download, Some(true));
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn saved_splits_crud() {
+    let db = Database::open_in_memory().unwrap();
+    assert!(db.list_saved_splits().unwrap().is_empty());
+
+    let split = db
+        .save_split(SaveSplitData {
+            name: "Docs & Repo".into(),
+            primary: SavedSplitPane {
+                url: "https://docs.rs".into(),
+                title: "Docs.rs".into(),
+            },
+            secondary: SavedSplitPane {
+                url: "https://github.com".into(),
+                title: "GitHub".into(),
+            },
+            ratio: 0.99, // clamped to 0.85
+        })
+        .unwrap();
+
+    assert_eq!(split.name, "Docs & Repo");
+    assert!((split.ratio - 0.85).abs() < f64::EPSILON);
+
+    let list = db.list_saved_splits().unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].primary.url, "https://docs.rs");
+
+    assert!(db.save_split(SaveSplitData {
+        name: "   ".into(),
+        primary: split.primary.clone(),
+        secondary: split.secondary.clone(),
+        ratio: 0.5,
+    }).is_err());
+
+    assert!(db.remove_saved_split(&split.id).unwrap());
+    assert!(!db.remove_saved_split(&split.id).unwrap());
+    assert!(db.list_saved_splits().unwrap().is_empty());
+}
+
+#[test]
+fn downloads_crud() {
+    let db = Database::open_in_memory().unwrap();
+    assert!(db.list_downloads().unwrap().is_empty());
+
+    let d1 = db
+        .add_download(AddDownloadData {
+            filename: "report.pdf".into(),
+            save_path: "/downloads/report.pdf".into(),
+            total_bytes: Some(2048),
+            received_bytes: Some(2048),
+            state: Some("completed".into()),
+            start_time: Some("2026-12-01T10:00:00Z".into()),
+            url: Some("https://example.com/report.pdf".into()),
+            ..Default::default()
+        })
+        .unwrap();
+
+    let d2 = db
+        .add_download(AddDownloadData {
+            filename: "archive.zip".into(),
+            save_path: "/downloads/archive.zip".into(),
+            total_bytes: Some(-10), // clamped to 0
+            start_time: Some("2026-12-01T11:00:00Z".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(d2.total_bytes, 0);
+    assert_eq!(d2.state, "completed");
+
+    let list = db.list_downloads().unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].id, d2.id); // newest first
+    assert_eq!(list[1].id, d1.id);
+
+    assert!(db.remove_download(&d1.id).unwrap());
+    assert_eq!(db.list_downloads().unwrap().len(), 1);
+
+    assert!(db.clear_downloads().unwrap());
+    assert!(db.list_downloads().unwrap().is_empty());
+
+    assert!(db.add_download(AddDownloadData {
+        filename: "  ".into(),
+        ..Default::default()
+    }).is_err());
 }
