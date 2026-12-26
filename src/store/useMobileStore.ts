@@ -269,7 +269,7 @@ async function runInitialize(set: (partial: Partial<MobileState>) => void): Prom
       await Promise.all([
         tauriApi.app.getCoreVersion().catch((err) => {
           console.warn('[init] getCoreVersion failed:', err)
-          return '0.1.1'
+          return '0.1.2'
         }),
         tauriApi.spaces.list().catch((err) => {
           console.warn('[init] spaces.list failed:', err)
@@ -417,7 +417,7 @@ async function runInitialize(set: (partial: Partial<MobileState>) => void): Prom
 
 export const useMobileStore = create<MobileState>((set, get) => ({
   initialized: false,
-  coreVersion: '0.1.1',
+  coreVersion: '0.1.2',
   spaces: [],
   activeSpaceId: null,
   tabs: [],
