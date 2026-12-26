@@ -264,33 +264,44 @@ jobs:
           VERSION="$(node -p "require('./package.json').version")"
           mkdir -p artifacts/ios
 
+          npm run build
+
+          if [ -f "src-tauri/gen/apple/Podfile" ]; then
+            (cd src-tauri/gen/apple && pod install)
+          fi
+
           XCODEPROJ="$(find src-tauri/gen/apple -maxdepth 2 -type d -name "*.xcodeproj" | head -n 1)"
           if [ -z "$XCODEPROJ" ]; then
             echo "::error::No .xcodeproj found under src-tauri/gen/apple"
             exit 1
           fi
-          SCHEME="$(xcodebuild -list -project "$XCODEPROJ" -json | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); const s = d.project.schemes.find(x => x.includes('iOS')) || d.project.schemes[0]; console.log(s);")"
-          echo "Building Xcode project=$XCODEPROJ scheme=$SCHEME"
+
+          INFO_JSON="$(xcodebuild -list -project "$XCODEPROJ" -json)"
+          echo "$INFO_JSON"
+          SCHEME="$(echo "$INFO_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); const s = d.project.schemes.find(x => x.includes('iOS')) || d.project.schemes[0]; console.log(s);")"
+          CONFIG="$(echo "$INFO_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); const c = d.project.configurations.find(x => x.toLowerCase() === 'release') || d.project.configurations[0]; console.log(c);")"
+          echo "Building project=$XCODEPROJ scheme=$SCHEME configuration=$CONFIG"
 
           DERIVED="/tmp/ios-derived"
-          xcodebuild \
+          rm -rf "$DERIVED"
+          xcodebuild build \
             -project "$XCODEPROJ" \
             -scheme "$SCHEME" \
-            -configuration Release \
-            -sdk iphoneos \
-            -arch arm64 \
+            -configuration "$CONFIG" \
+            -destination "generic/platform=iOS" \
             -derivedDataPath "$DERIVED" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            AD_HOC_CODE_SIGNING_ALLOWED=NO \
-            build
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER=""
 
-          APP_PATH="$(find "$DERIVED/Build/Products/Release-iphoneos" -maxdepth 2 -type d -name "*.app" | head -n 1)"
+          APP_PATH="$(find "$DERIVED/Build/Products" -maxdepth 3 -type d -name "*.app" | head -n 1)"
           if [ -z "$APP_PATH" ]; then
-            echo "::error::No .app bundle found in $DERIVED/Build/Products/Release-iphoneos"
+            echo "::error::No .app bundle found under $DERIVED/Build/Products"
             exit 1
           fi
+          echo "Found app bundle: $APP_PATH"
 
           rm -rf /tmp/ipa-staging
           mkdir -p /tmp/ipa-staging/Payload
