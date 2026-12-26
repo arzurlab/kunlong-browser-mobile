@@ -1,8 +1,12 @@
+export type ThemeCategory = 'seasonal' | 'ai' | 'ide' | 'classic'
+
 export interface BrowserTheme {
   id: string
   name: string
+  category: ThemeCategory
   lightPrimary: string
   darkPrimary: string
+  hex: string
   light: { background: string; chrome: string; foreground: string }
   dark: { background: string; chrome: string; foreground: string }
 }
@@ -11,22 +15,32 @@ export interface AccentPresetDef {
   id: string
   name: string
   hex: string
+  lightPrimary: string
 }
 
-export const ACCENT_PRESETS: AccentPresetDef[] = [
-  { id: 'kunlong-blue', name: 'Kunlong Blue', hex: '#3b82f6' },
-  { id: 'orbit-blue', name: 'Orbit Blue', hex: '#0ea5e9' },
-  { id: 'nebula-violet', name: 'Nebula Violet', hex: '#8b5cf6' },
-  { id: 'emerald', name: 'Emerald', hex: '#10b981' },
-  { id: 'amber', name: 'Amber', hex: '#f59e0b' },
-  { id: 'rose', name: 'Rose', hex: '#f43f5e' },
-  { id: 'monochrome', name: 'Monochrome', hex: '#94a3b8' }
+export const THEME_CATEGORIES: Array<{ id: 'all' | ThemeCategory; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'seasonal', label: 'Seasonal' },
+  { id: 'ai', label: 'AI' },
+  { id: 'ide', label: 'IDE' },
+  { id: 'classic', label: 'Classic' }
 ]
 
-export const BROWSER_THEMES: BrowserTheme[] = [
+export const ACCENT_PRESETS: AccentPresetDef[] = [
+  { id: 'kunlong-blue', name: 'Kunlong Blue', hex: '#3b82f6', lightPrimary: '#1d4ed8' },
+  { id: 'orbit-blue', name: 'Orbit Blue', hex: '#0ea5e9', lightPrimary: '#0369a1' },
+  { id: 'nebula-violet', name: 'Nebula Violet', hex: '#8b5cf6', lightPrimary: '#6d28d9' },
+  { id: 'emerald', name: 'Emerald', hex: '#10b981', lightPrimary: '#047857' },
+  { id: 'amber', name: 'Amber', hex: '#f59e0b', lightPrimary: '#b45309' },
+  { id: 'rose', name: 'Rose', hex: '#f43f5e', lightPrimary: '#be123c' },
+  { id: 'monochrome', name: 'Monochrome', hex: '#94a3b8', lightPrimary: '#475569' }
+]
+
+const RAW_BROWSER_THEMES: Array<Omit<BrowserTheme, 'hex'>> = [
   {
     id: 'ide-christmas',
     name: 'Christmas',
+    category: 'seasonal',
     lightPrimary: '#a21135',
     darkPrimary: '#ff8696',
     light: { background: '#fffaf0', chrome: '#d5eddf', foreground: '#123c30' },
@@ -35,6 +49,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-new-year',
     name: 'New Year',
+    category: 'seasonal',
     lightPrimary: '#805000',
     darkPrimary: '#ffda75',
     light: { background: '#fffbf3', chrome: '#e2e5fc', foreground: '#26204a' },
@@ -43,6 +58,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-spring',
     name: 'Spring',
+    category: 'seasonal',
     lightPrimary: '#32651a',
     darkPrimary: '#b5e682',
     light: { background: '#fafdf4', chrome: '#e2efce', foreground: '#203b24' },
@@ -51,6 +67,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-summer',
     name: 'Summer',
+    category: 'seasonal',
     lightPrimary: '#005e8d',
     darkPrimary: '#55daf9',
     light: { background: '#fffdf3', chrome: '#cdeffb', foreground: '#113853' },
@@ -59,6 +76,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-autumn',
     name: 'Autumn',
+    category: 'seasonal',
     lightPrimary: '#973314',
     darkPrimary: '#ffb34f',
     light: { background: '#fffaef', chrome: '#f8e3be', foreground: '#48240e' },
@@ -67,6 +85,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-winter',
     name: 'Winter',
+    category: 'seasonal',
     lightPrimary: '#354f95',
     darkPrimary: '#acd6ff',
     light: { background: '#f6fbff', chrome: '#dce8fc', foreground: '#192c4d' },
@@ -75,6 +94,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-claude-code',
     name: 'Claude Code',
+    category: 'ai',
     lightPrimary: '#a33e20',
     darkPrimary: '#f09572',
     light: { background: '#faf9f5', chrome: '#efece3', foreground: '#36342b' },
@@ -83,6 +103,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-chatgpt',
     name: 'ChatGPT',
+    category: 'ai',
     lightPrimary: '#006c52',
     darkPrimary: '#42d6a9',
     light: { background: '#fafdfc', chrome: '#e4f2ed', foreground: '#202523' },
@@ -91,6 +112,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-gemini',
     name: 'Gemini',
+    category: 'ai',
     lightPrimary: '#254cc0',
     darkPrimary: '#a4c4ff',
     light: { background: '#f8faff', chrome: '#e4ebff', foreground: '#19223c' },
@@ -99,6 +121,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-one-dark',
     name: 'One Dark Pro',
+    category: 'ide',
     lightPrimary: '#15558e',
     darkPrimary: '#61afef',
     light: { background: '#f9fafb', chrome: '#e5e8ed', foreground: '#383a42' },
@@ -107,6 +130,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-dracula',
     name: 'Dracula',
+    category: 'ide',
     lightPrimary: '#7340a5',
     darkPrimary: '#bd93f9',
     light: { background: '#fffbeb', chrome: '#f4eddb', foreground: '#292a36' },
@@ -115,6 +139,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-tokyo-night',
     name: 'Tokyo Night',
+    category: 'ide',
     lightPrimary: '#334c90',
     darkPrimary: '#7aa2f7',
     light: { background: '#f1f3fc', chrome: '#dce2f7', foreground: '#283351' },
@@ -123,6 +148,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-github',
     name: 'GitHub',
+    category: 'ide',
     lightPrimary: '#075bbc',
     darkPrimary: '#58a6ff',
     light: { background: '#ffffff', chrome: '#eaeff5', foreground: '#1f2328' },
@@ -131,6 +157,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-nord',
     name: 'Nord',
+    category: 'ide',
     lightPrimary: '#375779',
     darkPrimary: '#88c0d0',
     light: { background: '#eceff4', chrome: '#e5e9f0', foreground: '#2e3440' },
@@ -139,6 +166,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-monokai-pro',
     name: 'Monokai Pro',
+    category: 'ide',
     lightPrimary: '#8c354b',
     darkPrimary: '#ffd866',
     light: { background: '#faf7ef', chrome: '#eeeade', foreground: '#2d2a2e' },
@@ -147,6 +175,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-catppuccin',
     name: 'Catppuccin',
+    category: 'ide',
     lightPrimary: '#7730d4',
     darkPrimary: '#cba6f7',
     light: { background: '#f5f4fc', chrome: '#e8e5f4', foreground: '#393b55' },
@@ -155,6 +184,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-graphite',
     name: 'Graphite',
+    category: 'classic',
     lightPrimary: '#606060',
     darkPrimary: '#aeaeae',
     light: { background: '#f0f0f0', chrome: '#eaeaea', foreground: '#333333' },
@@ -163,6 +193,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-cyberpunk',
     name: 'Cyberpunk',
+    category: 'classic',
     lightPrimary: '#ad007f',
     darkPrimary: '#ff42d6',
     light: { background: '#f8f9fa', chrome: '#f0f0ff', foreground: '#0c0c1d' },
@@ -171,6 +202,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-midnight',
     name: 'Midnight',
+    category: 'classic',
     lightPrimary: '#2156ae',
     darkPrimary: '#84baff',
     light: { background: '#f7f9fc', chrome: '#d7dfef', foreground: '#152337' },
@@ -179,6 +211,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-orchid',
     name: 'Orchid',
+    category: 'classic',
     lightPrimary: '#7136b5',
     darkPrimary: '#c7a1ff',
     light: { background: '#faf7fc', chrome: '#e2d7ef', foreground: '#231537' },
@@ -187,6 +220,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-lagoon',
     name: 'Lagoon',
+    category: 'classic',
     lightPrimary: '#006875',
     darkPrimary: '#51d6de',
     light: { background: '#f7fcfc', chrome: '#d7ecef', foreground: '#153337' },
@@ -195,6 +229,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-forest',
     name: 'Forest',
+    category: 'classic',
     lightPrimary: '#176742',
     darkPrimary: '#70dca2',
     light: { background: '#f7fcfa', chrome: '#d7efe3', foreground: '#153727' },
@@ -203,6 +238,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-copper',
     name: 'Copper',
+    category: 'classic',
     lightPrimary: '#944314',
     darkPrimary: '#ffad70',
     light: { background: '#fcfaf7', chrome: '#efe1d7', foreground: '#372415' },
@@ -211,6 +247,7 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   {
     id: 'ide-sakura',
     name: 'Sakura',
+    category: 'classic',
     lightPrimary: '#a42355',
     darkPrimary: '#ff94bf',
     light: { background: '#fcf7f9', chrome: '#efd7e0', foreground: '#371521' },
@@ -218,12 +255,44 @@ export const BROWSER_THEMES: BrowserTheme[] = [
   }
 ]
 
+export const BROWSER_THEMES: BrowserTheme[] = RAW_BROWSER_THEMES.map((theme) => ({
+  ...theme,
+  hex: theme.darkPrimary
+}))
+
 export function resolveThemeMode(mode?: string): 'light' | 'dark' {
   if (mode === 'light') return 'light'
   if (mode === 'system' && typeof window !== 'undefined' && window.matchMedia) {
     return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
   }
   return 'dark'
+}
+
+export function getThemePreviewColors(
+  themeId: string,
+  mode: 'light' | 'dark'
+): { background: string; chrome: string; foreground: string; primary: string } {
+  const themeDef = BROWSER_THEMES.find((t) => t.id === themeId)
+  if (themeDef) {
+    return {
+      ...themeDef[mode],
+      primary: mode === 'light' ? themeDef.lightPrimary : themeDef.darkPrimary
+    }
+  }
+  const accentDef = ACCENT_PRESETS.find((a) => a.id === themeId)
+  return mode === 'light'
+    ? {
+        background: '#f8fafc',
+        chrome: '#e2e8f0',
+        foreground: '#0f172a',
+        primary: accentDef?.lightPrimary ?? '#1d4ed8'
+      }
+    : {
+        background: '#0f172a',
+        chrome: '#020617',
+        foreground: '#f1f5f9',
+        primary: accentDef?.hex ?? '#3b82f6'
+      }
 }
 
 export function applyBrowserAppearance(opts: {
@@ -247,13 +316,15 @@ export function applyBrowserAppearance(opts: {
     ? resolved === 'light'
       ? themeDef.lightPrimary
       : themeDef.darkPrimary
-    : accentDef?.hex ?? '#3b82f6'
+    : resolved === 'light'
+      ? accentDef?.lightPrimary ?? '#1d4ed8'
+      : accentDef?.hex ?? '#3b82f6'
 
   root.style.setProperty('--kl-bg', palette.background)
   root.style.setProperty('--kl-chrome', palette.chrome)
   root.style.setProperty('--kl-fg', palette.foreground)
   root.style.setProperty('--kl-accent', primary)
-  root.style.setProperty('--kl-surface', resolved === 'light' ? 'rgba(255,255,255,0.8)' : 'rgba(15,23,42,0.75)')
+  root.style.setProperty('--kl-surface', resolved === 'light' ? 'rgba(255,255,255,0.85)' : 'rgba(15,23,42,0.75)')
   root.style.setProperty('--kl-border', resolved === 'light' ? 'rgba(15,23,42,0.12)' : 'rgba(148,163,184,0.18)')
   root.style.colorScheme = resolved
   root.dataset.theme = resolved
